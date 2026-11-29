@@ -663,6 +663,21 @@ tod_calc:
         ld a,(RTCBUF+4)
         call .bin
         ld (TDD),a
+        ; una fecha que no puede ser (el reloj puesto con basura): como sin reloj
+        ld a,(TDY)
+        cp 100
+        ccf
+        ret c
+        ld a,(TDM)
+        dec a
+        cp 12
+        ccf
+        ret c
+        ld a,(TDD)
+        dec a
+        cp 31
+        ccf
+        ret c
         ; dias de los anios completos desde 1978
         ld hl,0
         ld b,78                 ; 1978..1999: 22 anios

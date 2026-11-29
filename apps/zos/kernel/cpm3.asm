@@ -125,9 +125,27 @@ c3_settod:
         ld bc,4
         CALL0 copy_in
         ld hl,(RECBUF+16)       ; dias desde el 31-dic-1977 (1 = 1-ene-1978)
-        ld a,h
-        or l
-        jp z,c3_err
+        ld de,8036              ; el DS1307 va de 2000 a 2099: 8036..44560
+        or a
+        sbc hl,de
+        jp c,c3_err
+        ld hl,(RECBUF+16)
+        ld de,44561
+        or a
+        sbc hl,de
+        jp nc,c3_err
+        ld a,(RECBUF+18)        ; hora y minutos en BCD que valgan
+        and 3Fh
+        cp 24h
+        jp nc,c3_err
+        call .bcdok
+        jp c,c3_err
+        ld a,(RECBUF+19)
+        cp 60h
+        jp nc,c3_err
+        call .bcdok
+        jp c,c3_err
+        ld hl,(RECBUF+16)
         ld b,78                 ; anio (desde 1900, 78..199)
 .y:     ld de,365
         ld a,b
@@ -206,6 +224,10 @@ c3_settod:
         CALL0 rtc_write
         jp nc,c3_ok
         jp c3_err
+.bcdok: and 0Fh                 ; carry si la cifra baja no es 0-9
+        cp 10
+        ccf
+        ret
 .bcd:   ld e,0                  ; binario (0-99) -> BCD
 .b1:    sub 10
         jr c,.b2

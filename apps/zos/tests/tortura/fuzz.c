@@ -40,6 +40,16 @@ static uint8_t skip(uint8_t f)
 {
     switch (f) {
     case 0: case 1: case 2: case 3: case 4: case 5: case 9: case 10: case 14: case 32:
+    case 45:                                    /* el modo de error queda en FF (ver main) */
+    case 47:                                    /* encadenar: como en CP/M 3, termina el programa */
+    case 49:                                    /* poner el SCB: con basura (registros por lectura hasta 128,
+                                                   los vectores de la consola) pisa la pila del programa */
+    case 50:                                    /* la BIOS directa: un WRITE crudo iria a cualquier unidad
+                                                   y MOVE copia memoria a cualquier lado (sin proteccion,
+                                                   como en CP/M) */
+    case 59:                                    /* cargar un overlay: con un FCB al azar cargaria un archivo
+                                                   encima del programa (desde ZOS 0.8) */
+    case 104:                                   /* poner la fecha: pondria el reloj de la placa con basura */
     case 141: case 143:
     case 0xD0: case 0xD1: case 0xD2: case 0xD5: case 0xD8: case 0xD9: case 0xDC:
     case 0xE0: case 0xE1: case 0xE3: case 0xE4: case 0xE5: case 0xE6: case 0xE8: case 0xE9:
@@ -81,6 +91,8 @@ void main(void)
     }
     if (!seed) seed = 1;
     xs = seed;
+    bdos(45, 0xFF);     /* los errores de CP/M 3 vuelven con A = FF (desde ZOS 0.8, como en CP/M 3,
+                           si no el programa termina: R/O, unidad que no hay, clave...) */
     pf("FUZZ %c: %u calls, seed %u%s\n", '@' + drv, n, seed, big ? ", bridge too" : "");
     c0 = crc();
     for (i = 1; i <= n; i++) {

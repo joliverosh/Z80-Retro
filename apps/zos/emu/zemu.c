@@ -377,9 +377,9 @@ int main(int argc, char **argv) {
     if (maxcyc && cpu.cyc >= maxcyc) break;
   }
   dumpall();
-  if (doprof) { FILE *pf = fopen("prof.out", "w"); fprintf(pf, "user %u\n", profu); for (int i = 0; i < 65536; i++) if (prof[i]) fprintf(pf, "%04X %u\n", i, prof[i]); fclose(pf);
+  if (doprof) { FILE *pf = fopen("prof.out", "w"); fprintf(pf, "user %u\n", profu); for (int i = 0; i < 65536; i++) if (prof[i]) fprintf(pf, "%04X %u\n", i, prof[i]); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "u%04X %u\n", i, profua[i]); fclose(pf);
     pf = fopen("profu.out", "w"); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "%04X %u\n", i, profua[i]); fclose(pf); }
-  fprintf(stderr, "\n[zemu] %.2f s emulados, PC=%04X\n", cpu.cyc / (mhz * 1e6), cpu.pc);
+  fprintf(stderr, "\n[zemu] %.2f s emulados, PC=%04X pg0=%02X\n", cpu.cyc / (mhz * 1e6), cpu.pc, pg[0]);
   return 0;
 }
 static void dumpall(void) {

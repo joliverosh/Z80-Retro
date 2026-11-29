@@ -1,0 +1,31 @@
+; TORTURA.SUB (v2) - TORTURA en la placa con ZOS 0.8, sin FUZZ (ver TORTURA.MD).
+; C: = 153 (FSTORM, SPIN), D: = 154 (vacio: lo unico que se escribe).
+; BRIDGE8 es el BRIDGE del 153 con el modo de error de CP/M 3 en FF.
+MOUNT C: 153
+MOUNT D: 154
+MEM
+BRIDGE8
+C:FSTORM D: A 30
+CHKDSK D:
+; dos a la vez
+C:FSTORM D: A 15 &
+C:FSTORM D: B 15
+SLEEP 20
+CHKDSK D:
+; llenar la memoria: el que no cabe dice Not enough memory
+C:SPIN 20 &
+C:SPIN 20 &
+C:SPIN 20 &
+C:SPIN 20 &
+C:SPIN 20 &
+C:SPIN 20 &
+C:SPIN 20 &
+PS
+MEM
+SLEEP 25
+PS
+MEM
+CHKDSK A:
+DATE
+VER
+

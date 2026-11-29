@@ -14,6 +14,7 @@ void main(void)
 {
     static const uint16_t dmas[] = {0x2000, 0xFC00, 0xFDD4, 0xFF80, 0xFFE0, 0xF000};
     uint8_t bad = 0;
+    bdos(45, 0xFF);     /* errores de CP/M 3: que vuelvan (ZOS 0.8 termina el programa si no) */
     snap(save);
     mkfcb(&f, "BRIDGE.$$$");
     fmake(&f); { static uint8_t b[128]; for (uint8_t i = 0; i < 128; i++) b[i] = i; fwrite(&f, b); fwrite(&f, b); } fclose(&f);
