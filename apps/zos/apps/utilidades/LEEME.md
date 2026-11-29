@@ -1,0 +1,31 @@
+# Utilidades de H: que no están en la flash de ZOS 0.8
+
+La H: de la flash (páginas 3-31, 464 KB) ya está llena: de 232 bloques de 2 KB usa 231.
+Estos 22 programas suman unos 224 KB más, así que no caben ahí. Viven en el disco 152 de
+la SD (`0152_ZOSH`), que es la H: cuando ZOS arranca desde la SD con `BOS 5` (ZOSBOOT).
+Con ZOS en la flash, se usan montando ese disco: `MOUNT I: 152` e `I:DF`, etc.
+
+## H/ (los binarios, tal como están en el disco 152)
+
+| Programa | Qué hace | Fuente |
+|---|---|---|
+| AT, CRON | órdenes a una hora y según CRONTAB (solo ZOS) | `fuentes/cpmc/at.c`, `cron.c`, `zrun.h` |
+| MAKE | rehace lo que cambió según MAKEFILE | `fuentes/cpmc/make.c` |
+| ZHEX | editor hexadecimal de archivos y de discos | `fuentes/cpmc/zhex.c` |
+| CHKDIR, UNERA | revisa el directorio y recupera borrados | `fuentes/cpmc/chkdir.c`, `unera.c`, `dskdir.h` |
+| BC, DC | calculadoras de precisión arbitraria (`BC.MD`, `DC.MD`, `LIB.B`) | `fuentes/bc/` |
+| DF | espacio de cada unidad (el `DF` del shell llama a `H:DF`) | `fuentes/util/df.c` |
+| DIFF, FIND, TEE, CAL, FOLD, FMT, PASTE, JOIN, STRINGS, SPLIT | utilidades de texto y archivos | `fuentes/util/` |
+| BASE64, UUENCODE, UUDECODE | binario a texto y de vuelta | `fuentes/util/` |
+
+`UTIL.MD` es el manual de todas.
+
+Ojo: `CHKDIR`, `UNERA` y `ZHEX -D` usan la BIOS de disco: con ZOS 0.3 solo andan bien en A:
+(el error de BC que arregló la 0.4); con la 0.4 o posterior, en cualquier unidad.
+
+## fuentes/
+
+- `cpmc/`: los de este año que ya están en `apps/cpmc` del repositorio (rama v6); se arman con
+  `mk.sh` de `apps/cpmc` (SDCC) o con HI-TECH C en la placa (disco 156).
+- `util/` y `bc/`: no están en el repositorio. Cada carpeta trae su `mk.sh` (SDCC, como
+  `apps/cpmc`) y su `cpm.c`/`cpm.h`.

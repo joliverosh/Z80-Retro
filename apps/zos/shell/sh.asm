@@ -1184,7 +1184,26 @@ exec1:  ld de,CMD
         ld hl,(ARGP)
         call try_sub
         ret nc
-.se3:   ld a,3
+.se3:   ld a,(BG)               ; DF sin H:DF.COM (ZOS en la flash: esta en el
+        ld hl,RFL               ; disco 152): el DF del shell, mas corto
+        or (hl)
+        jr nz,.se4
+        ld hl,(ARGP)
+        ld de,SFCB
+        call parse
+        ld (TWORD),hl           ; (lo que sigue: las unidades)
+        ld hl,SFCB
+        ld de,w_dfn
+        ld b,12
+.dq:    ld a,(de)
+        cp (hl)
+        jr nz,.se4
+        inc hl
+        inc de
+        djnz .dq
+        ld hl,(TWORD)
+        jp df_int
+.se4:   ld a,3
 .se0:   ld hl,s_e1
         dec a
         jr z,.se
@@ -1739,7 +1758,288 @@ pkb:    ld l,a
         ld hl,s_kb
         jp puts
 
-; (DF ya no esta en el shell: es H:DF, con la tabla de cada unidad)
+; DF: es el programa H:DF (con la tabla de cada unidad). Si no esta (ZOS en
+; la flash: DF.COM vive en el disco 152), el shell hace uno igual:
+; Drive / Size / Used / Free / Use% / Files / Device, de las unidades dadas
+; (HL = "B: C: ...") o de todas las montadas
+w_dfn:  db 0,"DF         "
+df_int: call skipsp
+        ld de,0                 ; DE: las unidades pedidas (bit 0 = A:)
+.ar:    ld a,(hl)
+        or a
+        jr z,.ae
+        call upper
+        sub 'A'
+        jp c,.use
+        cp 16
+        jp nc,.use
+        inc hl
+        ld c,a
+        ld a,(hl)
+        cp ':'
+        jp nz,.use
+        inc hl
+        push hl
+        ld hl,1
+        ld b,c
+        inc b
+        jr .s1
+.s0:    add hl,hl
+.s1:    djnz .s0
+        ld a,l
+        or e
+        ld e,a
+        ld a,h
+        or d
+        ld d,a
+        pop hl
+        call skipsp
+        jr .ar
+.ae:    ld (CK_X),de
+        ld c,25
+        call BDOS
+        ld (CK_OLD),a
+        ld hl,s_dfh
+        call puts_nl
+        xor a
+        ld (CK_D),a
+.dl:    ld a,(CK_D)
+        cp 16
+        jp nc,.fin
+        call setdma             ; montada?
+        ld a,(CK_D)
+        ld e,a
+        ld c,Z_DINFO
+        call BDOS
+        ld hl,(CK_X)
+        ld a,h
+        or l
+        ld a,(DMA)
+        jr nz,.pedida
+        or a
+        jp z,.nx                ; sin pedir: solo las montadas
+        jr .una
+.pedida:
+        push af
+        ld a,(CK_D)
+        ld b,a
+        inc b
+        ld hl,(CK_X)
+.pb:    srl h
+        rr l
+        djnz .pb
+        pop bc                  ; B = el tipo
+        jp nc,.nx               ; no se pidio
+        ld a,b
+        or a
+        jr nz,.una
+        call df_drv
+        ld hl,s_nomnt
+        call puts_nl
+        jp .nx
+.una:   ld a,(DMA)              ; el dispositivo, antes de que el DMA se use
+        ld (CK_DPB+14),a
+        ld a,(DMA+1)
+        ld (CK_BAD),a
+        ld a,(DMA+3)            ; el disco de la SD: sector / 8192
+        rlca
+        rlca
+        rlca
+        and 7
+        ld e,a
+        ld a,(DMA+4)
+        add a,a
+        add a,a
+        add a,a
+        or e
+        ld l,a
+        ld a,(DMA+4)
+        rlca
+        rlca
+        rlca
+        and 7
+        ld h,a
+        ld (CK_BLK),hl          ; el disco
+        ld a,(CK_D)
+        ld e,a
+        ld c,14
+        call BDOS
+        ld c,31
+        call BDOS               ; HL = DPB
+        ld de,CK_DPB
+        ld bc,14
+        ldir
+        ld c,27
+        call BDOS               ; HL = mapa de bloques
+        ld de,(CK_DPB+5)        ; DSM
+        inc de                  ; DE = bloques
+        ld (CK_TOT),de
+        ld bc,0                 ; BC = usados
+.al:    ld a,(hl)
+        inc hl
+        push hl
+        ld h,8
+.ab:    rla
+        jr nc,.ab0
+        inc bc
+.ab0:   dec de
+        ld l,a
+        ld a,d
+        or e
+        ld a,l
+        jr z,.abf
+        dec h
+        jr nz,.ab
+        pop hl
+        jr .al
+.abf:   pop hl
+        ld (CK_USED),bc
+        ; archivos: las primeras extensiones, de todos los usuarios
+        ld hl,0
+        ld (CK_FIL),hl
+        ld hl,FCB
+        ld (hl),'?'
+        ld d,h
+        ld e,l
+        inc de
+        ld bc,14
+        ldir
+        call setdma
+        ld c,17
+.fs:    ld de,FCB
+        call BDOS
+        cp 0FFh
+        jr z,.fe
+        rrca
+        rrca
+        rrca
+        ld e,a
+        ld d,0
+        ld ix,DMA
+        add ix,de
+        ld a,(ix+0)
+        cp 32
+        jr nc,.fn
+        ld a,(CK_DPB+4)
+        cpl
+        and (ix+12)
+        or (ix+14)
+        jr nz,.fn
+        ld hl,(CK_FIL)
+        inc hl
+        ld (CK_FIL),hl
+.fn:    ld c,18
+        jr .fs
+.fe:    call df_drv
+        ld a,(CK_DPB+2)         ; KB por bloque: 2^(BSH-3)
+        sub 3
+        ld (CK_DPB+13),a
+        ld hl,(CK_TOT)
+        call df_kb              ; tamano
+        ld hl,(CK_USED)
+        call df_kb              ; usado
+        ld hl,(CK_TOT)
+        ld de,(CK_USED)
+        or a
+        sbc hl,de
+        call df_kb              ; libre
+        ; % : usados * 100 / bloques, con los dos achicados a 8 bits
+        ld hl,(CK_TOT)
+        ld de,(CK_USED)
+.pc:    ld a,h
+        or a
+        jr z,.pc1
+        srl h
+        rr l
+        srl d
+        rr e
+        jr .pc
+.pc1:   ld a,l
+        or a
+        jr z,.pc2
+        push af
+        ex de,hl
+        ld d,h
+        ld e,l
+        add hl,hl               ; *100 = *64 + *32 + *4
+        add hl,hl
+        push hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push hl
+        add hl,hl
+        pop de
+        add hl,de
+        pop de
+        add hl,de
+        pop af
+        ld e,0
+        call div24
+.pc2:   ld a,' '
+        call putc
+        call putc
+        call pdec3
+        ld a,'%'
+        call putc
+        ld a,' '
+        call putc
+        call putc
+        ld hl,(CK_FIL)
+        call pdec5
+        ld a,' '
+        call putc
+        call putc
+        ld a,(CK_DPB+14)        ; el dispositivo
+        ld hl,s_dflash
+        cp 2
+        jr z,.dv
+        ld hl,s_dram
+        cp 3
+        jr z,.dv
+        ld hl,s_sd
+        call puts
+        ld a,(CK_BAD)
+        ld l,a
+        ld h,0
+        call pdec
+        ld a,':'
+        call putc
+        ld hl,(CK_BLK)
+        call pdec
+        call crlf
+        jr .nx
+.dv:    call puts_nl
+.nx:    ld hl,CK_D
+        inc (hl)
+        jp .dl
+.fin:   ld a,(CK_OLD)
+        ld e,a
+        ld c,14
+        jp BDOS
+.use:   ld hl,s_dfu
+        jp puts_nl
+df_drv: ld a,(CK_D)
+        add a,'A'
+        call putc
+        ld a,':'
+        call putc
+        ld a,' '
+        call putc
+        jp putc
+; df_kb: HL bloques -> en KB, de 9 con la K
+df_kb:  ld a,(CK_DPB+13)
+        or a
+        jr z,.k1
+        ld b,a
+.k0:    add hl,hl
+        djnz .k0
+.k1:    ld c,8
+        call pdw
+        ld a,'K'
+        jp putc
+pdec3:  ld c,3                  ; HL con espacios hasta 3
+        jp pdw
 
 c_sync: ld c,Z_SYNC
         jp BDOS
@@ -3844,6 +4144,11 @@ s_killed: db "Killed",0
 s_xsub: db "XSUB: only in a .SUB file",0
 s_nolbl: db "LABEL      "
 s_eprot: db "Cannot set the label",0
+s_dfh:   db "Drive     Size     Used     Free  Use%  Files  Device",0
+s_dfu:   db "Usage: DF [d: ...]",0
+s_nomnt: db " not mounted",0
+s_dflash: db "flash",0
+s_dram:  db "RAM",0
 s_more:  db "[more]",0
 s_nomore: db CR,"      ",CR,0
 s_killed2: db " (killed)",0

@@ -93,7 +93,7 @@ A>PS
 | `PS`, `TOP` | procesos (TOP se actualiza cada segundo hasta una tecla) |
 | `KILL pid`, `FG pid` | detener / traer al primer plano |
 | `MEM` / `FREE` | memoria y caché |
-| `DF` | el programa H:DF: tamaño, usado, libre, archivos y disco de cada unidad (desde el 20-nov-2026 ya no es una orden del shell) |
+| `DF [d: ...]` | el programa H:DF: tamaño, usado, libre, archivos y disco de cada unidad (desde el 20-nov-2026 ya no es una orden del shell). Con ZOS en la flash, donde H:DF no está (vive en el disco 152), desde la 0.8 el shell hace uno igual |
 | `MOUNT` / `MOUNT d: n [tarjeta]` | mapa de unidades / pone el disco virtual n en d: (`n` = 0 la deja sin disco) |
 | `RAMDISK [KB]` | G: en RAM (múltiplo de 16 KB; 0 lo quita y G: vuelve a ser el disco 7 de la SD). Se pierde al apagar |
 | `BAUD [A\|B velocidad]` | velocidades de las SIO: 230400, 115200, 9600, 4800, 2400, 1200, 600, 300 (las de 9600 o menos, con el reloj del CTC: puente en CLK0_OUT). Se guardan en la NVRAM, igual que en ZLoader |
@@ -331,6 +331,8 @@ ZLoader carga `ZOSBOOT.IMG` (49 KB) de la pista de sistema del disco 149 en 0000
 
 Arrancado con BOS 5, ZOSLOAD o `A:ZOS.SYS`, la flash puede ser la de ZLoader, así que H: es el disco 152 de la SD (`ZOSH_DISK` en `defs.inc`), de solo lectura, con los mismos programas que el H: de la flash de ZOS (VI, MD, GREP, los filtros, MBASIC, PIP, ZAS, XFER…). `MOUNT` lo muestra como `H: SD0:152`. Arrancado desde la flash de ZOS, H: sigue siendo la flash.
 
+El disco 152 tiene además 22 programas que no caben en la flash (la H: de la flash usa 231 de sus 232 bloques; estos suman unos 224 KB): AT, CRON, MAKE, ZHEX, CHKDIR, UNERA, BC, DC, DF, DIFF, FIND, TEE, CAL, FOLD, FMT, PASTE, JOIN, STRINGS, SPLIT, BASE64, UUENCODE y UUDECODE, con sus manuales (`UTIL.MD`, `BC.MD`, `DC.MD`, `LIB.B`). Los binarios y los fuentes están en `apps/utilidades/` (con su `LEEME.md`; BC, DC y las utilidades traen su `mk.sh`). Con ZOS en la flash se usan montando el disco: `MOUNT I: 152` e `I:DIFF A.TXT B.TXT`, o `SETDEF H:,I:,*` para que se busquen solos. `DF` funciona igual sin el disco: si no encuentra `DF.COM`, el shell hace el suyo, con la misma tabla.
+
 ### Arrancar desde la SD, sin grabar la flash (ZOSLOAD)
 
 Con ZLoader en la flash, desde CP/M 2.2 (`BOS 1`), con ZOS.SYS y ZOSLOAD.COM en el disco 149 de la SD:
@@ -445,7 +447,7 @@ En los guiones, `~texto` espera a que aparezca el texto (después de que la sali
 
 ## Probado (en el emulador)
 
-- Lo de CP/M 3 de la 0.8: `tests/cmtest.sh` (modo de consola), `tests/rbtest.sh` (edición de línea), `tests/rotest.sh` (solo lectura y los errores), `tests/devin.sh` (CONIN: y AUXIN:), `tests/pwtest.sh` (claves y PROTECT), `tests/b3test.sh` (la BIOS de CP/M 3, también llamando directo al destino del JP de CONOUT), `tests/ovtest.sh` (BDOS 59, con un `.PRL`), `tests/ctlp.sh` (^P) y `tests/page.sh` (`[PAGE]` y el formato de la fecha).
+- Lo de CP/M 3 de la 0.8: `tests/cmtest.sh` (modo de consola), `tests/rbtest.sh` (edición de línea), `tests/rotest.sh` (solo lectura y los errores), `tests/devin.sh` (CONIN: y AUXIN:), `tests/pwtest.sh` (claves y PROTECT), `tests/b3test.sh` (la BIOS de CP/M 3, también llamando directo al destino del JP de CONOUT), `tests/ovtest.sh` (BDOS 59, con un `.PRL`), `tests/ctlp.sh` (^P) y `tests/page.sh` (`[PAGE]` y el formato de la fecha). El DF del shell da lo mismo que DF.COM (todas las unidades, unas dadas, la flash, el disco en RAM, en una tubería).
 - Las fechas y la etiqueta: `tests/cpm3.sh` (con las utilidades de CP/M 3 de `$ZR/apps/cpm3/dri/util`).
 - XSUB: `tests/xsub.sh`.
 - DEVICE: `tests/device.sh` (al final muestra lo que salió por la SIO B, `siob.out`). SETDEF y `!`: `tests/setdef.sh`.
@@ -528,6 +530,8 @@ Sin tarjeta en la ranura 2, ZLoader dice `SDCard2 YES` (el bit de presencia se l
 **Falta en la placa:** la segunda tarjeta, con una puesta.
 
 ## Pendiente
+
+- La H: de la flash está llena: para que los 22 programas del disco 152 vayan también en la flash habría que sacar otros o pasar a una flash más grande.
 
 - XSUB: `^x` en los `.SUB` (para darle `^Z` a ED).
 - Probar en la Z80 CPU Rev 2.2 y en la ZEPHYRUS.
