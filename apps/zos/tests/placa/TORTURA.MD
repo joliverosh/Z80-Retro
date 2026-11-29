@@ -1,21 +1,38 @@
 # TORTURA en la placa (ZOS 0.8)
 
-`TORTURA.SUB` (v2) y `BRIDGE8.COM` a A:, y `TORTURA`. Corre sola, unos 8 minutos. Usa
-C: = disco 153 (FSTORM, SPIN) y D: = disco 154 (vacío, lo único que escribe).
+`TORTURA.SUB` (v3), `BRIDGE8.COM` y `SPIN8.COM` a A:, `FORMAT D:` (154 vacío) y `TORTURA`. Corre sola, unos 15 a 20 minutos: FSTORM solo tarda unos 5, los dos a la vez de 8 a 10, y mientras llena el directorio no escribe nada por un buen rato. No es un cuelgue: no apretar Ctrl-C (mata al de primer plano y para el `.SUB`). Usa
+C: = disco 153 (FSTORM) y D: = disco 154 (vacío, lo único que escribe).
 
 Bien: BRIDGE8 dice `bridge intact` las tres veces; cada `CHKDSK D:` dice `No errors`; con
 los siete SPIN, PS muestra los que cupieron y el resto dice `Not enough memory`; después
 de los 25 s, PS ya no los tiene y MEM vuelve a lo del principio; CHKDSK A: sin errores y
 DATE con la fecha de verdad.
 
-**Sin FUZZ por ahora.** El FUZZ del disco 153 es de antes de CP/M 3 en ZOS y llama al azar
-a funciones que en la 0.8 hacen de verdad lo que dicen: la 47 (encadenar) termina el
-programa; la 50 (la BIOS directa) puede escribir crudo en cualquier unidad o copiar memoria
-a cualquier lado; la 59 carga un archivo encima del programa; la 49 (poner el SCB) puede
-dejar 128 registros por lectura y pisar la pila; la 104 pone el reloj con basura. Y como
-el modo de error de CP/M 3 termina el programa, los errores que antes volvían con FF ahora
-lo cortan. El FUZZ arreglado (`tests/tortura/fuzz.c`) todavía no termina con todas las
-semillas en el emulador; cuando sí, va para la placa.
+SPIN8 es el SPIN del 153 con la espera bien: la BDOS 141 cuenta tics de 60 Hz y el de
+antes dormía el doble.
+
+## FUZZ (aparte: `FUZZ8.SUB`)
+
+`FUZZ8.COM` y `FUZZ8.SUB` a A:, `FORMAT D:` (154 vacío) y `FUZZ8`. Siete semillas, unos
+5 minutos cada una: en total de 35 a 45 minutos. La pantalla se llena de basura (FUZZ
+imprime pedazos de su propia memoria por la BDOS 9/111) y a ratos se queda quieta uno o
+dos minutos: no es un cuelgue, no apretar Ctrl-C. Si el terminal queda raro al final,
+resetearlo.
+
+Bien: cada semilla termina con `FUZZ OK: 4000 calls, program intact` (3000 las dos con
+`/B`), cada `CHKDSK D:` dice `No errors`, MEM al final igual que al principio y CHKDSK A:
+sin errores. Un `FAIL: the program changed after call n (function f, DE=x)` es lo que hay
+que mandar.
+
+El FUZZ del disco 153 es de antes de CP/M 3 en ZOS y llama al azar a funciones que en la
+0.8 hacen de verdad lo que dicen (la 47 termina el programa, la 50 es la BIOS directa, la
+59 carga un archivo encima, la 49 pone el SCB, la 104 el reloj) y además el modo de error
+de CP/M 3 lo corta en el primer error. FUZZ8 pone el modo de error en FF y no llama a
+esas, ni a las propias del shell (XSUB EDh/EEh: se quedaba con las líneas de la consola y
+al salir el shell corría basura; ^P EFh; el redibujo del prompt F0h). Tampoco le pasa
+direcciones 0000–003F ni 00C0–00FF: una 102 con el FCB en 00F3 escribía las fechas encima
+de su propio código en 0100 (como en CP/M: nada lo protege, es el programa el que lo pide).
+En el emulador pasan las siete semillas, con CHKDSK D: limpio y MEM igual.
 
 Lo que FUZZ encontró en ZOS (ya arreglado): con el reloj puesto con basura (la BDOS 104 lo
 aceptaba), la BDOS 100 (y todo lo que pone fechas) se quedaba colgada para siempre

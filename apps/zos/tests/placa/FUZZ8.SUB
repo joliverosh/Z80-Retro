@@ -1,0 +1,24 @@
+; FUZZ8.SUB - FUZZ arreglado para ZOS 0.8 (ver TORTURA.MD). D: = 154 (vacio: lo unico
+; que se escribe). Siete semillas, unos 5 minutos cada una; la pantalla se llena de basura
+; (FUZZ imprime su propia memoria) y a ratos se queda quieta un par de minutos.
+MOUNT D: 154
+MEM
+FUZZ8 D: 4000 7
+CHKDSK D:
+FUZZ8 D: 4000 5
+CHKDSK D:
+FUZZ8 D: 4000 31337
+CHKDSK D:
+FUZZ8 D: 4000 99
+CHKDSK D:
+FUZZ8 D: 4000 1234
+CHKDSK D:
+FUZZ8 D: 3000 77 /B
+CHKDSK D:
+FUZZ8 D: 3000 4242 /B
+CHKDSK D:
+MEM
+CHKDSK A:
+DATE
+VER
+
