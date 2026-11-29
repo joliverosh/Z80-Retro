@@ -22,7 +22,7 @@ SETDEF y TYPE3 (el TYPE de CP/M 3), que ya están.
 PRUEBA8
 ```
 
-No hay que tocar nada. Trabaja en G: en RAM (`RAMDISK 128`) y la quita al final; en A: no
+No hay que tocar nada. Trabaja en G: en RAM (`RAMDISK 64`) y la quita al final; en A: no
 deja nada nuevo. Lo que tiene que salir:
 
 | Parte | Bien |
@@ -38,7 +38,7 @@ deja nada nuevo. Lo que tiene que salir:
 | ERA y REN de U.TXT con [RO] | `CP/M Error On G: Read/Only File`; con [RW] se borra |
 | Claves | TYPE: `Password Error`; TYPE3 con `;CLAVE` muestra el archivo; ERA: `Password Error`; ERASE con `;CLAVE` lo borra; SHOW: Passwds Reqd `on`, con fecha |
 | DATE | `2026-...`, `29/11/2026 ...` (UK), `2026-...` |
-| 4 PRIMOS | PS con los cuatro, después `[n] done` de los cuatro y PS sin ellos |
+| 4 PRIMOS | PS con los cuatro (con ZOS arrancado desde la SD, ZOS ocupa 64 KB de RAM más que desde la flash: con `RAMDISK 128` el cuarto no cabía, por eso 64), después `[n] done` de los cuatro y PS sin ellos |
 | XSUB | PIP copia W.TXT sin que se escriba nada; DIR G: lo muestra |
 | Al final | CHKDSK A: No errors; MEM con lo mismo que al principio |
 

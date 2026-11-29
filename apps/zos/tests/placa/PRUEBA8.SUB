@@ -1,12 +1,12 @@
 ; PRUEBA8.SUB - pruebas de ZOS 0.8 en la placa. Arranque con BOS 5.
-; Trabaja en G: en RAM (RAMDISK 128) y al final la quita: A: no se toca,
+; Trabaja en G: en RAM (RAMDISK 64) y al final la quita: A: no se toca,
 ; salvo los archivos de esta prueba que ya estan ahi.
 ; Correr con: PRUEBA8   (y guardar todo lo que sale en la consola)
 VER
 MEM
 MOUNT
 DF
-RAMDISK 128
+RAMDISK 64
 ; ---------------------------------------- sistema de archivos (en G:)
 COPY A:P8.TXT G:
 G:
