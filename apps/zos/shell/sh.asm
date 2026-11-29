@@ -30,6 +30,7 @@ Z_REDIR equ 0E0h
 Z_UNRED equ 0E1h
 Z_STDIO equ 0E2h
 Z_CONLF equ 0EAh
+Z_PROMPTW equ 0F0h
 Z_CHAIN equ 0EBh
 Z_RSXQ  equ 0ECh
 Z_XSUB  equ 0EDh
@@ -192,6 +193,9 @@ main:   ld sp,STK
         call runch
         jr main
 .gl:    call getline
+        ld e,0
+        ld c,Z_PROMPTW
+        call BDOS
         call crlf
         ld hl,LINE
         call skipsp
@@ -666,8 +670,13 @@ getline:
         ld (ESCST),a
         ld a,(HISTP)
         ld (HISTV),a
+        ld e,1                  ; si otro proceso escribe mientras tanto, getc
+        ld c,Z_PROMPTW          ; da 0 y se vuelve a mostrar el indicador
+        call BDOS
 .k:     call getc
         ld b,a
+        or a
+        jp z,.fgn
         ld a,(ESCST)
         or a
         jp nz,.esc
@@ -677,7 +686,7 @@ getline:
         cp LF
         ret z
         cp ESC
-        jr z,.e1
+        jp z,.e1
         cp BS
         jr z,.bs
         cp 7Fh
@@ -728,6 +737,24 @@ getline:
         ld (LEN),a
         ld (LINE),a
         call prompt
+        jp .k
+.fgn:   ld de,12                ; un programa en segundo plano escribio (AT,
+        ld c,Z_SLEEP            ; PRIMOS &...): que termine (100 ms sin que
+        call BDOS               ; escriba nada), y de nuevo el indicador con lo
+        ld e,1                  ; que se llevaba escrito
+        ld c,Z_PROMPTW
+        call BDOS
+        ld a,l
+        or a
+        jr nz,.fgn
+        ld c,Z_CONLF
+        call BDOS
+        ld a,l
+        or a
+        call z,crlf
+        call prompt
+        ld hl,LINE
+        call puts
         jp .k
 .e1:    ld a,1
         ld (ESCST),a

@@ -103,7 +103,7 @@ nat_tab:
         dw n_spawn, n_wait, n_kill, n_pinfo, n_sysinfo, n_setfg, n_sync, n_gettime
         dw n_settime, n_mount, n_drvinfo, n_dfree, n_sleep, n_yield, n_getpid, n_cstat
         dw n_redir, n_unredir, n_stdio, n_ramdisk, n_rawread, n_rawwrite, n_setbaud, n_nvread
-        dw n_reboot, n_format, n_conlf, n_chain, n_rsxq, n_xsub, n_xline, n_lstec
+        dw n_reboot, n_format, n_conlf, n_chain, n_rsxq, n_xsub, n_xline, n_lstec, n_promptw
 NNAT    equ ($-nat_tab)/2
 
 b_none: ld hl,0
@@ -114,6 +114,26 @@ n_xsub: FAR2 x_xsub
         ret
 n_xline:
         FAR2 x_xline
+        ret
+; F0h promptw: E = 1, el shell va a leer la orden (si otro proceso escribe
+; en la consola, su BDOS 6 da una tecla 0); E = 0, ya no. L = 1 si alguien
+; habia escrito desde la vez anterior (el shell espera a que termine)
+n_promptw:
+        push de
+        call cur_tty
+        pop de
+        di
+        ld a,(iy+TT_FLG)
+        and 10h
+        ld l,a
+        res 4,(iy+TT_FLG)
+        res 5,(iy+TT_FLG)
+        ld a,e
+        or a
+        jr z,.x
+        set 5,(iy+TT_FLG)
+.x:     ei
+        ld h,0
         ret
 ; EFh lstec: E = FF cambia el eco a la impresora de la consola (^P), otro
 ; valor solo pregunta -> L = 1 si esta prendido
@@ -1762,7 +1782,18 @@ n_spawn:
         ld a,c
         cp 126
         jr c,.tl
-.tle:   xor a
+.tle:   ld a,c                  ; sin los espacios del final (los que quedan
+        or a                    ; de "PROG < ARCHIVO": WC y MORE miran si la
+        jr z,.tlz               ; cola esta vacia, como en CP/M)
+        dec de
+        ld a,(de)
+        inc de
+        cp ' '
+        jr nz,.tlz
+        dec de
+        dec c
+        jr .tle
+.tlz:   xor a
         ld (de),a
         ld a,c
         ld (8080h),a

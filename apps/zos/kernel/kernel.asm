@@ -125,7 +125,8 @@ TT_DATA equ 6
 TT_CTL  equ 7
 TT_RXB  equ 8
 TT_TXB  equ 9
-TT_FLG  equ 10                  ; bit0 RTS bajado, bit1 alguien espera para escribir, bit2 salida parada (^S), bit3 eco a la impresora (^P)
+TT_FLG  equ 10                  ; bit0 RTS bajado, bit1 alguien espera para escribir, bit2 salida parada (^S), bit3 eco a la impresora (^P),
+                                ; bit4 otro escribio mientras el shell espera la orden, bit5 el shell espera la orden (F0h)
 TT_CTC  equ 11
 TT_COL  equ 12
 TT_NUM  equ 13
@@ -1618,7 +1619,15 @@ tty_getc:
         ld a,(SBCLAIM)
         or a
         jr nz,.slp
-.fg1:   call tty_avail
+.fg1:   ld a,(iy+TT_FLG)        ; el shell espera la orden y otro proceso
+        and 30h                 ; escribio: una tecla 0, para que vuelva a
+        cp 30h                  ; mostrar el indicador
+        jr nz,.fg2
+        res 4,(iy+TT_FLG)
+        ei
+        xor a
+        ret
+.fg2:   call tty_avail
         jr nz,.got
 .slp:
         push iy

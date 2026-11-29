@@ -62,6 +62,8 @@ VC1RX   equ 5C00h
 
 ; tty_putc: IY = consola, C = caracter (en modo nucleo). Conserva BC e IY
 tty_putc:
+        bit 5,(iy+TT_FLG)       ; el shell espera la orden: otro que escribe
+        call nz,tt_fgn          ; se lo avisa (F0h)
         ld a,c                  ; TT_NL: si es LF, 1; si no, 0
         sub LF
         jr z,.nl
@@ -279,3 +281,24 @@ vc_service:
         call wakeup
         ei
         ret
+
+; tt_fgn: escribe en IY alguien que no es el de primer plano (el shell que
+; espera la orden): bit 4 y se despierta al que espera teclas
+tt_fgn: push ix
+        push hl
+        ld ix,(CURP)
+        ld a,(ix+P_PID)
+        cp (iy+TT_FG)
+        jr z,.x
+        bit 4,(iy+TT_FLG)
+        jr nz,.x
+        set 4,(iy+TT_FLG)
+        push iy
+        pop hl
+        push iy
+        call wakeup
+        pop iy
+.x:     pop hl
+        pop ix
+        ret
+
