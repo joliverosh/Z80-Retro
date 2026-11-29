@@ -1,0 +1,33 @@
+RAMDISK 128
+~A>
+PIP G:=H:*.BAS
+~A>
+DIR G:
+~A>
+TIME PIP G:=H:MBASIC.COM
+~A>
+DF
+~A>
+G:
+~G>
+MBASIC HANOI
+~(1-7)?
+2
+~Ok
+SYSTEM
+~G>
+A:
+~A>
+STAT G:*.*
+~A>
+MEM
+~A>
+RAMDISK 0
+~A>
+BAUD
+~A>
+BAUD B 9600
+~A>
+BAUD
+~A>
+FSTEST

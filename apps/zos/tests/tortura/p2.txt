@@ -1,0 +1,14 @@
+FSTORM C: K 200 &
+~A>
+SLEEP 6
+~A>
+KILL 3
+~A>
+SLEEP 1
+~A>
+CHKDSK C:
+~A>
+FSTORM C: L 5
+~FSTORM 
+CHKDSK C:
+~A>

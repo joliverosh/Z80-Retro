@@ -1,0 +1,5 @@
+build/pkg/
+build/sd.img
+emu/zemu
+siob.out
+__pycache__/

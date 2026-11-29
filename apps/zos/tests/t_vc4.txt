@@ -1,0 +1,13 @@
+~A>
+\x1c2
+~A>
+PRIMOS &
+~A>
+\x1c1
+~A>
+SLEEP 9
+~A>
+PS
+~A>
+\x1c2
+~A>

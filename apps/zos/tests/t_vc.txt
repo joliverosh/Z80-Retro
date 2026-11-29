@@ -1,0 +1,21 @@
+~A>
+VER
+~A>
+\x1c2
+~A>
+PS
+~A>
+DIR H:*.BAS
+~A>
+\e[1;5P
+~A>
+ECHO? 
+\x1c2
+~A>
+\e[1;5S
+~A>
+PS
+~A>
+\x1c\x1c
+\x1c1
+~A>

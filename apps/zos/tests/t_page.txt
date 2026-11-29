@@ -1,0 +1,29 @@
+~A>
+DATE
+~A>
+A:SETDEF [UK]
+~A>
+DATE
+~A>
+A:SETDEF [US]
+~A>
+DATE
+~A>
+A:SETDEF [YMD]
+~A>
+TYPE L.TXT
+~A>
+A:SETDEF [PAGE]
+~A>
+TYPE L.TXT
+~~[more]
+ \n
+~~[more]
+\x03\n
+~A>
+TYPE L.TXT > M.TXT
+~A>
+TYPE M.TXT | WC
+~A>
+A:SETDEF [NO PAGE]
+~A>

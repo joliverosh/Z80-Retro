@@ -1,0 +1,51 @@
+~A>
+COPY H:*.BAS A:
+~copied
+DIR A:
+~A>
+COPY H:MBASIC.COM A:
+~copied
+TIME COPY H:ZAS.COM B:
+~real
+CMP H:ZAS.COM B:ZAS.COM
+~identical
+COPY A:*.BAS A:*.BAK
+~copied
+COPY A:HANOI.BAS A:
+~A>
+DIR A:*.BAK
+~A>
+CHKDSK A:
+~A>
+CHKDSK H:
+~A>
+RAMDISK 64
+~A>
+COPY A:*.* G:
+~copied
+CHKDSK G:
+~A>
+FORMAT G:
+~(y/N)
+y
+~A>
+DIR G:
+~A>
+CHKDSK G:
+~A>
+FORMAT B:
+~(y/N)
+n
+~A>
+FORMAT H:
+~(y/N)
+y
+~A>
+FORMAT B:
+~(y/N)
+Y
+~A>
+DIR B:
+~A>
+CHKDSK
+~A>

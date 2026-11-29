@@ -1,0 +1,17 @@
+~A>
+STAT T.TXT $R/O
+~A>
+ERA T.TXT
+~A>
+REN U.TXT=T.TXT
+~A>
+PIP H:Z.TXT=T.TXT
+~A>
+DIR
+~A>
+STAT T.TXT $R/W
+~A>
+ERA T.TXT
+~A>
+DIR
+~A>

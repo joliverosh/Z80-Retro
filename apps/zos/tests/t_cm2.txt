@@ -1,0 +1,5 @@
+~A>
+CMTEST P
+~~0123
+\x13\n
+~NUNCA

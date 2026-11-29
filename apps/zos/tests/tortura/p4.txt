@@ -1,0 +1,15 @@
+H:PRIMOS
+~Start
+\x03\n
+~A>
+H:PRIMOS
+~Start
+\x03\x03\x03\x03\x03\x03\x03\x03\n
+~A>
+H:PRIMOS &
+~A>
+\x03\x03\x03\n
+PS
+~A>
+VER
+~A>

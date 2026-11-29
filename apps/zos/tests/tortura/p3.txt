@@ -1,0 +1,10 @@
+FSTORM C: A 15 &
+~A>
+FSTORM C: B 15
+~FSTORM 
+SLEEP 20
+~A>
+PS
+~A>
+CHKDSK C:
+~A>

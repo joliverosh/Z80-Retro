@@ -1,0 +1,49 @@
+FSTEST
+~A>
+BIOSTEST
+~A>
+PIP A:=H:*.BAS
+~A>
+MBASIC HANOI
+~(1-7)?
+3
+~Ok
+SYSTEM
+~A>
+PRIMOS &
+~A>
+PRIMOS
+~Start
+\x03\n
+~A>
+DIR H:*.BAS | SORT -r > ORDEN.TXT
+~A>
+TYPE ORDEN.TXT
+~A>
+TYPE HANOI.BAS | GREP PRINT | WC
+~A>
+PS >> ORDEN.TXT
+~A>
+WC ORDEN.TXT
+~A>
+RAMDISK 64
+~A>
+PIP G:=A:*.BAS
+~A>
+DIR G:
+~A>
+!eject 0
+DIR A:
+~A>
+!insert 0
+SLEEP 1
+~A>
+DIR A:
+~A>
+DATE
+~A>
+MOUNT
+~A>
+UPTIME
+~A>
+PS

@@ -1,0 +1,17 @@
+~A>
+\x10\n
+VER
+~A>
+\x10\n
+DIR
+~A>
+A:PIP
+~*
+\x10\n
+CON:=T.TXT
+~*
+\x10\n
+CON:=U.TXT
+~*
+
+~A>

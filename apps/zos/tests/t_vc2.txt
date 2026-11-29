@@ -1,0 +1,17 @@
+~A>
+VER
+~A>
+\e[A
+~A>
+\x1c2
+~A>
+PRIMOS
+~Start
+\x03
+~A>
+\x1c\x1c
+~A>
+\x1c1
+~A>
+PS
+~A>

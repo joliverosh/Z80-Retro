@@ -1,0 +1,4 @@
+FSTORM C: F 3 /F
+~FSTORM 
+CHKDSK C:
+~A>

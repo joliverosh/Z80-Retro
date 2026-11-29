@@ -1,0 +1,52 @@
+MEM
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+SPIN 600 &
+~A>
+PS
+~A>
+MEM
+~A>
+KILL 3
+~A>
+KILL 4
+~A>
+KILL 5
+~A>
+KILL 6
+~A>
+KILL 7
+~A>
+KILL 8
+~A>
+KILL 9
+~A>
+KILL 10
+~A>
+KILL 11
+~A>
+KILL 12
+~A>
+SLEEP 2
+~A>
+PS
+~A>
+MEM
+~A>
+SPIN 1
+~A>
+VER
+~A>

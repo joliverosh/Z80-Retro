@@ -1,0 +1,9 @@
+~~HOLA
++\n
+abc\x01\x01X
+Q
+~RDR:
+!wait 3000
+hola\x0d\x0amundo\x0d\x0a\x1a\n
+~A>
+VER

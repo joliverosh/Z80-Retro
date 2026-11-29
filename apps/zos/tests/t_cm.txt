@@ -1,0 +1,22 @@
+~A>
+CMTEST
+~GO
+\x03\n
+Q\n
+~END
+CMTEST S
+~GO
+x\n
+\x03\n
+Q\x03\n
+~END
+CMTEST R
+~GO
+\x13\n
+Q\n
+~END
+CMTEST P
+~~0123
+\x13\n
+\x11\n
+~END

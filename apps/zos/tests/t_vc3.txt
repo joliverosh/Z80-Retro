@@ -1,0 +1,19 @@
+~A>
+DIR H:*.BAS
+~A>
+CLS
+~A>
+TYPE H:HANOI.BAS
+~A>
+\x1c2
+~A>
+\x03
+\x1c3
+~A>
+\x03
+SLEEP 2
+~A>
+TYPE H:PALITOS.BAS
+~A>
+\x1c1
+~A>
