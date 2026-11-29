@@ -115,9 +115,10 @@ n_xsub: FAR2 x_xsub
 n_xline:
         FAR2 x_xline
         ret
-; F0h promptw: E = 1, el shell va a leer la orden (si otro proceso escribe
-; en la consola, su BDOS 6 da una tecla 0); E = 0, ya no. L = 1 si alguien
-; habia escrito desde la vez anterior (el shell espera a que termine)
+; F0h promptw: E = 1, el shell va a leer la orden con el indicador en la
+; pantalla (si otro proceso escribe en la consola, primero pasa de linea y
+; la BDOS 6 del shell da una tecla 0); E = 2, solo pregunta; E = 0, ya no.
+; L <> 0 si alguien habia escrito desde la vez anterior
 n_promptw:
         push de
         call cur_tty
@@ -127,11 +128,15 @@ n_promptw:
         and 10h
         ld l,a
         res 4,(iy+TT_FLG)
-        res 5,(iy+TT_FLG)
         ld a,e
+        cp 2                    ; 2: solo preguntar (el shell espera que el
+        jr z,.x                 ; otro termine)
+        res 5,(iy+TT_FLG)
+        res 6,(iy+TT_FLG)
         or a
         jr z,.x
-        set 5,(iy+TT_FLG)
+        set 5,(iy+TT_FLG)       ; 1: el indicador esta en la pantalla
+        set 6,(iy+TT_FLG)
 .x:     ei
         ld h,0
         ret

@@ -1,0 +1,72 @@
+; PRUEBA8.SUB - pruebas de ZOS 0.8 en la placa. Arranque con BOS 5.
+; Trabaja en G: en RAM (RAMDISK 128) y al final la quita: A: no se toca,
+; salvo los archivos de esta prueba que ya estan ahi.
+; Correr con: PRUEBA8   (y guardar todo lo que sale en la consola)
+VER
+MEM
+MOUNT
+DF
+RAMDISK 128
+; ---------------------------------------- sistema de archivos (en G:)
+COPY A:P8.TXT G:
+G:
+A:FSTEST
+A:MSCTEST
+A:TRTEST
+A:
+CHKDSK G:
+; ---------------------------------------- MBASIC (copia la BIOS y la llama directo)
+MBASIC PRUEBA8
+; ---------------------------------------- tuberias y redireccion
+DIR H: | WC
+TYPE P8.TXT | GREP 3 | WC
+WC < P8.TXT
+TYPE P8.TXT > G:U.TXT
+CMP P8.TXT G:U.TXT
+; ---------------------------------------- BIOS de CP/M 3 y overlays
+B3TEST
+OVTEST
+OVPRL
+; ---------------------------------------- solo lectura y errores de CP/M 3
+SET G:U.TXT [RO]
+ERA G:U.TXT
+REN G:V.TXT=G:U.TXT
+SET G:U.TXT [RW]
+ERA G:U.TXT
+; ---------------------------------------- claves
+SET G:[NAME=PRUEBA8,PASSWORD=MAESTRA]
+PROTECT G: ON MAESTRA
+SET G:P8.TXT [PASSWORD=CLAVE,PROTECT=READ]
+TYPE G:P8.TXT
+TYPE3 G:P8.TXT;CLAVE
+ERA G:P8.TXT
+ERASE G:P8.TXT;CLAVE
+SHOW G:[LABEL]
+PROTECT G: OFF MAESTRA
+; ---------------------------------------- fecha y SETDEF
+DATE
+SETDEF [UK]
+DATE
+SETDEF [YMD]
+DATE
+; ---------------------------------------- cuatro programas a la vez
+PRIMOS &
+PRIMOS &
+PRIMOS &
+PRIMOS &
+SLEEP 2
+PS
+SLEEP 45
+PS
+MEM
+; ---------------------------------------- XSUB (va al final: vale hasta que termina)
+XSUB
+PIP
+G:W.TXT=A:P8.TXT
+
+DIR G:
+RAMDISK 0
+CHKDSK A:
+MEM
+VER
+

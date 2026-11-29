@@ -126,7 +126,8 @@ TT_CTL  equ 7
 TT_RXB  equ 8
 TT_TXB  equ 9
 TT_FLG  equ 10                  ; bit0 RTS bajado, bit1 alguien espera para escribir, bit2 salida parada (^S), bit3 eco a la impresora (^P),
-                                ; bit4 otro escribio mientras el shell espera la orden, bit5 el shell espera la orden (F0h)
+                                ; bit4 otro escribio mientras el shell espera la orden, bit5 el shell espera la orden (F0h),
+                                ; bit6 la linea de la pantalla es la del indicador
 TT_CTC  equ 11
 TT_COL  equ 12
 TT_NUM  equ 13

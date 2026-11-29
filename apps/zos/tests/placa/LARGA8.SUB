@@ -1,0 +1,7 @@
+; LARGA8.SUB - la prueba de horas. Deja CRON con CRONTAB8 en segundo plano
+; (DF cada 5 minutos, PRIMOS cada 15, todo a CRON.LOG).
+; Despues de uno o dos dias: TYPE CRON.LOG | TAIL, CHKDSK A:, MEM, PS.
+MEM
+CRON CRONTAB8
+PS
+

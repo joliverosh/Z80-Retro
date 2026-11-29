@@ -741,7 +741,7 @@ getline:
 .fgn:   ld de,12                ; un programa en segundo plano escribio (AT,
         ld c,Z_SLEEP            ; PRIMOS &...): que termine (100 ms sin que
         call BDOS               ; escriba nada), y de nuevo el indicador con lo
-        ld e,1                  ; que se llevaba escrito
+        ld e,2                  ; que se llevaba escrito
         ld c,Z_PROMPTW
         call BDOS
         ld a,l
@@ -755,6 +755,9 @@ getline:
         call prompt
         ld hl,LINE
         call puts
+        ld e,1
+        ld c,Z_PROMPTW
+        call BDOS
         jp .k
 .e1:    ld a,1
         ld (ESCST),a
@@ -2904,7 +2907,8 @@ sub_loop:
         or a
         jr nz,.next
         ld (hl),' '
-.go:    call prompt
+.go:    call reap               ; los de segundo plano que terminaron: su
+        call prompt             ; memoria vuelve ya, no al final del .SUB
         ld hl,LINE
         call puts
         call crlf

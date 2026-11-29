@@ -1,0 +1,5 @@
+# CRONTAB8: la prueba larga (LARGA8.SUB). Cada 5 minutos el espacio de A:,
+# cada 15 un PRIMOS. Todo va a CRON.LOG.
+*/5 * * * * DF A:
+*/15 * * * * PRIMOS
+

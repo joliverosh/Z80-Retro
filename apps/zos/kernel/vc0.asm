@@ -293,7 +293,20 @@ tt_fgn: push ix
         bit 4,(iy+TT_FLG)
         jr nz,.x
         set 4,(iy+TT_FLG)
-        push iy
+        bit 6,(iy+TT_FLG)       ; la linea es la del indicador (A> y lo
+        jr z,.w                 ; escrito): lo del programa empieza en otra
+        res 6,(iy+TT_FLG)
+        ld a,(iy+TT_COL)
+        or a
+        jr z,.w
+        ld (iy+TT_COL),0
+        push bc
+        ld c,CR
+        call tty_putc
+        ld c,LF
+        call tty_putc
+        pop bc
+.w:     push iy
         pop hl
         push iy
         call wakeup
