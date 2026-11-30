@@ -1,6 +1,6 @@
 ; FUZZ8.SUB - FUZZ arreglado para ZOS 0.8 (ver TORTURA.MD). D: = 154 (vacio: lo unico
-; que se escribe). Siete semillas, unos 5 minutos cada una; la pantalla se llena de basura
-; (FUZZ imprime su propia memoria) y a ratos se queda quieta un par de minutos.
+; que se escribe). Siete semillas, unos 5 minutos cada una; la pantalla se llena de letras
+; al azar y a ratos se queda quieta un par de minutos.
 MOUNT D: 154
 MEM
 FUZZ8 D: 4000 7

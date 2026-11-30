@@ -13,11 +13,11 @@ antes dormía el doble.
 
 ## FUZZ (aparte: `FUZZ8.SUB`)
 
-`FUZZ8.COM` y `FUZZ8.SUB` a A:, `FORMAT D:` (154 vacío) y `FUZZ8`. Siete semillas, unos
-5 minutos cada una: en total de 35 a 45 minutos. La pantalla se llena de basura (FUZZ
-imprime pedazos de su propia memoria por la BDOS 9/111) y a ratos se queda quieta uno o
-dos minutos: no es un cuelgue, no apretar Ctrl-C. Si el terminal queda raro al final,
-resetearlo.
+`FUZZ8.COM` y `FUZZ8.SUB` a A:, `FORMAT D:` (154 vacío) y `SUBMIT FUZZ8` (solo `FUZZ8` corre el `.COM`, que va primero). Siete semillas, unos
+5 minutos cada una: en total de 35 a 45 minutos. La pantalla se llena de letras al azar (la BDOS 111 con texto que se puede imprimir; con
+bytes al azar, el terminal quedaba dentro de una secuencia `ESC P` o `ESC ]` y no mostraba nada
+más, y parecía colgado) y entre medio salen los números (500, 1000…). A ratos se queda quieta
+uno o dos minutos: no es un cuelgue, no apretar Ctrl-C.
 
 Bien: cada semilla termina con `FUZZ OK: 4000 calls, program intact` (3000 las dos con
 `/B`), cada `CHKDSK D:` dice `No errors`, MEM al final igual que al principio y CHKDSK A:
