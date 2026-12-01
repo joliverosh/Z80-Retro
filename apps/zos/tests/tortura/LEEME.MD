@@ -18,7 +18,7 @@ Después de cada prueba, `CHKDSK D:` tiene que decir `No errors`, y `PS` y `MEM`
 
 | Programa | Qué hace |
 |---|---|
-| `FUZZ d: [n [semilla]] [/B]` | n llamadas a la BDOS con funciones y parámetros al azar (5000). Los archivos al azar van solo a d:. Cada 64 llamadas comprueba que el programa no cambió. `/B` también apunta el DMA y el FCB al puente del sistema (FC00–FFFF) |
+| `FUZZ d: [n [semilla]] [/B]` | n llamadas a la BDOS con funciones y parámetros al azar (5000). Los archivos al azar van solo a d:. Cada 64 llamadas y al final comprueba que el programa no cambió. Pone el modo de error de CP/M 3 en FF y no llama a las funciones que terminan el programa o hacen de verdad algo peligroso (47, 49, 50, 59, 104, las de procesos y las del shell: EDh–F0h); los valores chicos van de 0040 a 00BF para no pisar la página cero ni el programa. `/B` también apunta el DMA y el FCB al puente del sistema (FC00–FFFF) |
 | `FSTORM d: [letra] [rondas] [/F]` | llena el directorio, crea y borra archivos de tamaños al azar y verifica cada registro, y escritura directa en lugares al azar. `/F` también llena el disco entero (4 MB, lento). Con otra letra se pueden correr dos a la vez |
 | `BRIDGE` | pide a la BDOS que escriba en el puente (DMA y FCB en FC00, FF80, FFE0…) y comprueba que el puente sigue igual |
 | `SPIN [s]` | se queda dormido s segundos (BDOS 141): para llenar la tabla de procesos |

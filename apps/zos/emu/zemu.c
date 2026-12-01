@@ -344,6 +344,7 @@ int main(int argc, char **argv) {
     if (tracesys && pc == 0xFC2C && getenv("TRACERET")) fprintf(stderr, "[ret %04X]", cpu.h<<8|cpu.l);
     { static int bpg = -2, bpc; if (bpg == -2) { const char *b = getenv("BRK"); bpg = -1; if (b) sscanf(b, "%x:%x", &bpg, &bpc); }
       if (bpg >= 0 && pc == bpc && (pg[0] == bpg || bpg == 0xFF)) { fprintf(stderr, "[brk %02X:%04X a=%02X bc=%04X de=%04X hl=%04X ix=%04X iy=%04X]\n", pg[0], pc, cpu.a, cpu.b<<8|cpu.c, cpu.d<<8|cpu.e, cpu.h<<8|cpu.l, cpu.ix, cpu.iy);
+        fprintf(stderr, "[sp %04X:", cpu.sp); for (int k = 0; k < 16; k++) fprintf(stderr, " %02X", rd(0, (cpu.sp + k) & 0xFFFF)); fprintf(stderr, "]\n");
         const char *m = getenv("BRKM"); if (m) { unsigned ma = strtoul(m, 0, 16); fprintf(stderr, "[mem %04X:", ma); for (int k = 0; k < 32; k++) fprintf(stderr, " %02X", rd(0, (ma + k) & 0xFFFF)); fprintf(stderr, "]\n"); } } }
     int isreti = rd(0, pc) == 0xed && rd(0, pc + 1) == 0x4d;
     z80_step(&cpu);

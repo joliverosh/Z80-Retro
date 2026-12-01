@@ -53,6 +53,10 @@ static uint8_t skip(uint8_t f)
     case 141: case 143:
     case 0xD0: case 0xD1: case 0xD2: case 0xD5: case 0xD8: case 0xD9: case 0xDC:
     case 0xE0: case 0xE1: case 0xE3: case 0xE4: case 0xE5: case 0xE6: case 0xE8: case 0xE9:
+    case 0xED: case 0xEE:                       /* XSUB del shell: el programa se quedaria con las lineas
+                                                   de la consola y al salir el shell correria basura */
+    case 0xEF: case 0xF0:                       /* ^P (eco a la impresora) y el redibujo del prompt: son
+                                                   del shell */
         return 1;
     }
     return 0;
@@ -62,7 +66,7 @@ static uint16_t ptr(uint8_t big, uint8_t len)
 {
     if (big && (rnd16() & 3) == 0) {
         /* el puente y el borde: FC00-FFFF y lo que cruza FFFF */
-        return 0xFC00 + (rnd16() & 0x3FF);
+        return 0xFC06 + rnd16() % 0x3FA;            /* (FC00-FC05 se puede escribir y ahi esta el tope de la pila) */
     }
     return 0x2000 + rnd16() % (0xEF00 - 0x2000 - len);
 }
@@ -102,7 +106,15 @@ void main(void)
         switch (f) {
         case 6:  de = 0xFE + (rnd16() & 1); break;          /* solo estado y lectura sin espera */
         case 11: case 12: case 13: case 25: case 27: case 31: case 24: case 29: de = rnd16(); break;
-        case 26: de = ptr(big, 4096); break;                 /* el DMA (y lo que lea la BDOS 44: hasta 31 registros) */
+        case 26: de = ptr(big, 4096); break;
+        case 111: case 112:                                  /* un bloque a la consola o a la impresora: con texto */
+            de = ptr(0, 4 + 255);                            /* que se puede imprimir (con basura, el terminal de la */
+            {                                                /* placa quedaba en una secuencia ESC P o ESC ] y no */
+                uint8_t *p = (uint8_t *)de, k, n = rnd16();  /* mostraba nada mas: parecia colgado) */
+                *(uint16_t *)p = de + 4; *(uint16_t *)(p + 2) = n;
+                for (k = 0; k < n; k++) p[4 + k] = ' ' + rnd16() % 95;
+            }
+            break;                 /* el DMA (y lo que lea la BDOS 44: hasta 31 registros) */
         case 37: de = 1 << (drv - 1); break;                 /* solo la unidad de prueba */
         case 28: de = 0; break;
         case 44: de = rnd16() & 0x1F; break;                 /* registros por llamada (0-31: ZOS admite 1-16) */
@@ -117,7 +129,10 @@ void main(void)
                     if (rnd16() & 1) { p[12] = 0; p[13] = 0; p[14] = 0; p[32] = 0; }
                     if (f == 152) { *(uint16_t *)p = 0x2000 + (rnd16() & 0x3FFF); *(uint16_t *)(p + 2) = ptr(big, 36); }
                 }
-            } else de = (rnd16() & 1) ? ptr(big, 64) : (rnd16() & 0xFF);
+            } else de = (rnd16() & 1) ? ptr(big, 64) : 0x40 + rnd16() % 0x80;  /* un valor chico, pero 0040-00BF: si la
+                                                                  funcion escribe en DE (un FCB de la 102, hasta 64 bytes)
+                                                                  no pisa la pagina cero del programa (0005, la RST 30h)
+                                                                  ni su codigo desde 0100 (como en CP/M, nada lo protege) */
         }
         if (verb) { pf("[%u %u %X]", i, f, de); if (verb > 1 && (f >= 15 && f <= 40) && de < 0xFC00) { uint8_t *p = (uint8_t *)de; pstr("{"); for (uint8_t k = 0; k < 36; k++) pf("%02x", p[k]); pstr("}"); } }
         bdos(f, de);
@@ -131,6 +146,7 @@ void main(void)
         if (i % 500 == 0) pf("%u ", i);
         if (brk()) { pstr("\nstopped\n"); break; }
     }
+    if (crc() != c0) { pf("\nFAIL: the program changed at the end\n"); return; }
     bdos(44, 1);
     bdos(26, 0x80);
     bdos(32, 0);

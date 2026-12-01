@@ -12,7 +12,7 @@ static uint8_t same(void) { uint8_t n = 0; snap(now); for (uint16_t i = 0; i < s
 static FCB f;
 void main(void)
 {
-    static const uint16_t dmas[] = {0x2000, 0xFC00, 0xFDD4, 0xFF80, 0xFFE0, 0xF000};
+    static const uint16_t dmas[] = {0x2000, 0xFC06, 0xFDD4, 0xFF80, 0xFFE0, 0xF000};   /* FC00-FC05 se puede escribir (como en CP/M) y ahi esta el tope de la pila de este programa */
     uint8_t bad = 0;
     bdos(45, 0xFF);     /* errores de CP/M 3: que vuelvan (ZOS 0.8 termina el programa si no) */
     snap(save);

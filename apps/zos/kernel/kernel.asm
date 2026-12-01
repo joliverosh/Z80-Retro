@@ -793,7 +793,8 @@ proc_alloc:
         ; pid nuevo, distinto de los que existen
 .np:    ld a,(NEXTPID)
         inc a
-        cp 0FEh                 ; 1-FD: FE y FF son marcas de wait
+        cp 0FDh                 ; 1-FC: FD, FE y FF son marcas de wait (con un
+                                ; hijo FD, wait FD no lo esperaba y quedaba zombie)
         jr c,$+4
         ld a,1
         ld (NEXTPID),a
