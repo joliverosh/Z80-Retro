@@ -188,3 +188,78 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
      if (!*p) { pstr("Usage: MORE file...\n"); return; }
      while ((a = nextarg(&p))) {
          uint8_t n = glob(a, nm, 32), i;
+--- a/apps/cpmc/semilla/tail.c
++++ b/apps/cpmc/semilla/tail.c
+@@ -7,7 +7,8 @@
+ #include <string.h>
+ #include <stdlib.h>
+ 
+-char *lineas[2000];
++char *lineas[2000];      /* anillo con las ultimas n lineas: la entrada puede ser
++                           mas grande que la memoria (un CRON.LOG de dias) */
+ 
+ int linea(char *b, int max)
+ {
+@@ -26,18 +27,28 @@
+ int main(void)
+ {
+     char op[64], b[512];
+-    int n, total, i, desde, len;
++    int n, total, i, k, len;
+     linea(op, 64);
+     n = 10;
+     if (op[0] == '-' && op[1] == 'n') n = atoi(op + 2);
++    if (n < 0) n = 0;
++    if (n > 2000) n = 2000;
+     total = 0;
++    k = 0;                          /* donde va la linea siguiente */
+     while ((len = linea(b, 512)) != -1) {
+-        lineas[total] = malloc(len + 1);
+-        strcpy(lineas[total], b);
++        if (n == 0) continue;
++        if (lineas[k]) free(lineas[k]);
++        lineas[k] = malloc(len + 1);
++        if (!lineas[k]) { printf("tail: out of memory\n"); return 1; }
++        strcpy(lineas[k], b);
++        if (++k == n) k = 0;
+         total++;
+     }
+-    desde = total - n;
+-    if (desde < 0) desde = 0;
+-    for (i = desde; i < total; i++) printf("%s\n", lineas[i]);
++    if (total < n) { i = 0; k = total; }
++    else { i = k; k = n; }          /* la mas vieja esta donde iria la siguiente */
++    while (k--) {
++        printf("%s\n", lineas[i]);
++        if (++i == n) i = 0;
++    }
+     return 0;
+ }
+--- a/apps/cpmc/semilla/tac.c
++++ b/apps/cpmc/semilla/tac.c
+@@ -28,7 +28,10 @@
+     int total, i, len;
+     total = 0;
+     while ((len = linea(b, 512)) != -1) {
+-        lineas[total] = malloc(len + 1);
++        if (total == 2000 || !(lineas[total] = malloc(len + 1))) {
++            printf("tac: too many lines\n");    /* antes seguia y pisaba la memoria */
++            return 1;
++        }
+         strcpy(lineas[total], b);
+         total++;
+     }
+--- a/apps/cpmc/semilla/sort.c
++++ b/apps/cpmc/semilla/sort.c
+@@ -44,7 +44,10 @@
+     uniq = strcmp(op, "-u") == 0 || strcmp(op, "-ru") == 0;
+     nlin = 0;
+     while ((n = linea(b, 512)) != -1) {
+-        lineas[nlin] = malloc(n + 1);
++        if (nlin == 2000 || !(lineas[nlin] = malloc(n + 1))) {
++            printf("sort: too many lines\n");    /* antes seguia y pisaba la memoria */
++            return 1;
++        }
+         strcpy(lineas[nlin], b);
+         nlin++;
+     }
