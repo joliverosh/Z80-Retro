@@ -17,6 +17,7 @@ Con ZOS en la flash, se usan montando ese disco: `MOUNT I: 152` e `I:DF`, etc.
 | DF | espacio de cada unidad (el `DF` del shell llama a `H:DF`) | `fuentes/util/df.c` |
 | DIFF, FIND, TEE, CAL, FOLD, FMT, PASTE, JOIN, STRINGS, SPLIT | utilidades de texto y archivos | `fuentes/util/` |
 | BASE64, UUENCODE, UUDECODE | binario a texto y de vuelta | `fuentes/util/` |
+| TAIL | las últimas líneas: `TAIL [-n \| -n N] [archivo]`; con archivo lee hacia atrás desde el final (un log de cientos de KB sale en 1 s); de la entrada guarda solo las últimas en un anillo. También va en la H: de la flash (`build.sh` lo toma de aquí) | `fuentes/htc/TAIL.C` |
 
 `UTIL.MD` es el manual de todas.
 
@@ -27,5 +28,8 @@ Ojo: `CHKDIR`, `UNERA` y `ZHEX -D` usan la BIOS de disco: con ZOS 0.3 solo andan
 
 - `cpmc/`: los de este año que ya están en `apps/cpmc` del repositorio (rama v6); se arman con
   `mk.sh` de `apps/cpmc` (SDCC) o con HI-TECH C en la placa (disco 156).
+- `htc/`: `TAIL.C`, para HI-TECH C 3.09-21 (disco 157): `C -O -N TAIL.C`. Con `-N` queda en
+  11 KB (6 bloques, lo mismo que el TAIL anterior), y por eso entra en la H: llena; la
+  redirección la hace el shell de ZOS.
 - `util/` y `bc/`: no están en el repositorio. Cada carpeta trae su `mk.sh` (SDCC, como
   `apps/cpmc`) y su `cpm.c`/`cpm.h`.
