@@ -5,8 +5,9 @@
 ;   CP/M 3    la hora del BDOS (funcion 105)
 ;   CP/M 2.2  lee el DS1307 directamente, por I2C (ZIOS 34, RST 30h)
 ;
-; En MP/M y ZOS duerme 1/4 s entre vistazos al reloj (BDOS 141) y redibuja
-; solo los digitos que cambiaron; la fecha, solo cuando cambia el dia.
+; En MP/M y ZOS duerme 1/2 s entre vistazos al reloj (BDOS 141) y redibuja
+; solo los digitos que cambiaron; la fecha, solo cuando cambia el dia. Lo que
+; escribe lo junta en un bufer y lo manda de una vez con la BDOS 9.
 ;
 ; Armar: asm/mkasm.sh clock (deja CLOCK.COM en apps/cpmc)
 ; (clock.c es la version anterior en C, solo para MP/M)
@@ -50,6 +51,7 @@ NOZOS:
         JR      NC,EMPIEZA
         LD      HL,NORTC
         CALL    PSTR
+        CALL    FLUSH
         RST     0
 
 EMPIEZA:LD      HL,INICIO       ; esconde el cursor y borra
@@ -58,6 +60,7 @@ EMPIEZA:LD      HL,INICIO       ; esconde el cursor y borra
         CALL    GOTOXY
         LD      HL,PIEOP
         CALL    PSTR
+        CALL    FLUSH
 
 LAZO:   CALL    HORA
         JR      C,SALE
@@ -67,6 +70,7 @@ LAZO:   CALL    HORA
         JR      Z,TECLA
         LD      (HL),A
         CALL    DIBUJA
+        CALL    FLUSH
 TECLA:  LD      C,6             ; alguna tecla?
         LD      E,0FFh
         CALL    BDOS
@@ -78,13 +82,14 @@ TECLA:  LD      C,6             ; alguna tecla?
         LD      A,(SIS)
         CP      2
         JR      NZ,LAZO
-DUERME: LD      C,141           ; MP/M y ZOS: 1/4 s (15 tics de 60 Hz) sin
-        LD      DE,15           ; gastar CPU
+DUERME: LD      C,141           ; MP/M y ZOS: 1/2 s (30 tics de 60 Hz) sin
+        LD      DE,30           ; gastar CPU
         CALL    BDOS
         JR      LAZO
 
 SALE:   LD      HL,FINAL        ; colores normales, borra y muestra el cursor
         CALL    PSTR
+        CALL    FLUSH
         RST     0
 
 ; ---------------------------------------------------------------------
@@ -445,11 +450,32 @@ PSTR:   LD      A,(HL)          ; texto terminado en 0
         INC     HL
         JR      PSTR
 
-PUTC:   PUSH    BC              ; un caracter por el BDOS 6
+PUTC:   PUSH    HL              ; un caracter al bufer
+        LD      HL,(BUFP)
+        LD      (HL),A
+        INC     HL
+        LD      (BUFP),HL
+        LD      A,L             ; lleno (250): se manda
+        SUB     BUF & 0FFh
+        CP      250
+        POP     HL
+        RET     C
+; FLUSH: manda el bufer con la BDOS 9 (termina en '$'; lo de CLOCK no lleva '$')
+FLUSH:  PUSH    BC
         PUSH    DE
-        LD      E,A
-        LD      C,6
+        PUSH    HL
+        LD      HL,(BUFP)
+        LD      DE,BUF
+        OR      A
+        SBC     HL,DE
+        JR      Z,FL1
+        ADD     HL,DE
+        LD      (HL),'$'
+        LD      C,9
         CALL    BDOS
+        LD      HL,BUF
+        LD      (BUFP),HL
+FL1:    POP     HL
         POP     DE
         POP     BC
         RET
@@ -478,6 +504,7 @@ NORTC:  DB      'CLOCK: no clock found (DS1307)',13,10,0
 ULTIMO: DB      0FFh
 INTENT: DB      0
 ESZOS:  DB      0
+BUFP:   DW      BUF
 ULTDIA: DB      0FFh
 COL:    DB      0
 PREV:   DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
@@ -494,5 +521,7 @@ TOD     EQU     ANIO+2          ; 5 bytes: dia, hora, min, seg
 TXT     EQU     TOD+5           ; 9 bytes
 RTCBUF  EQU     TXT+9           ; 8 bytes
 PILA    EQU     RTCBUF+8+256
+BUF     EQU     (PILA+255) & 0FF00h   ; 256 bytes (empieza en una pagina:
+                                        ; PUTC mira solo el byte bajo)
 
         END
