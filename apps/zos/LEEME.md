@@ -1,9 +1,11 @@
-# ZOS 0.8.2 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 0.8.3 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
+- **0.8.3 (6-dic-2026): sacar una tarjeta a media copia ya no deja archivos dañados ni escribe en otra unidad.** En la placa, con la 0.8.2, sacando SD1 mientras `PIP L:=H:*.COM` copiaba, ZOS avisó `49 block(s) not written` y CHKDSK no vio errores, pero TAIL, TALK y CLOCK estaban en el directorio con basura adentro: la entrada del directorio se escribía en el acto y los datos hasta 2 s después. Ahora `dir_write` primero escribe los datos pendientes de esa tarjeta (`card_sync`) y después la entrada; si los datos no se pueden escribir, la entrada queda pendiente. En zemu (`t_sdsaca`), sacando la tarjeta a media copia: con la 0.8.1, 3 de los 23 archivos del directorio dañados; con la 0.8.2, 4; con la 0.8.3, ninguno. Copiar los 38 archivos de H: tarda un 2 % más.
+  Y la BDOS 14 deja la unidad elegida aunque no se pueda usar (antes devolvía FF y quedaba la de antes). PIP no mira ese FF y sus FCB llevan la unidad 0: con L: fuera, `PIP L:=A:ASM.COM` desde `B>` dejaba `ASM.$$$` en B: (`t_sdsel`), y por eso el error de CP/M 3 nombraba otra unidad (`CP/M Error On H:`). Ahora falla en L: y lo dice. El shell, si la unidad nueva no anda, vuelve a la de antes.
 - **0.8.2 (6-dic-2026): las tarjetas que fallan ya no se llevan datos en silencio.** Con una microSD de 32 GB en SD1, PIP copiaba unos archivos, decía `NO DIRECTORY SPACE` y, al reiniciar, K: estaba vacía, sin ningún aviso. Esa tarjeta resultó dañada (acepta las escrituras y no guarda nada: leída en Linux es toda FF; ZOS veía bien lo que seguía en la caché y FF al volver a leer, y una entrada FF no está libre), pero buscando la causa salieron cuatro cosas que sí eran de ZOS:
   - El contacto de detección de cada zócalo se lee en cada tic; un solo tic distinto bastaba para dar la tarjeta por sacada, olvidar su caché (lo no escrito incluido) y desmontar sus unidades. Ahora el cambio tiene que durar 100 ms (`CDDEB`). En zemu, 11 cortes de 60 ms (`!blip 1 60`) durante `PIP K:=H:*.COM`: con la 0.8.1 la copia se corta (`Invalid Drive`); con la 0.8.2 los 38 archivos quedan idénticos.
   - Si una tarjeta se saca con bloques todavía sin escribir, lo dice: `ZOS: SD1 removed, 27 block(s) not written`.
@@ -548,7 +550,6 @@ Sin tarjeta en la ranura 2, ZLoader dice `SDCard2 YES` (el bit de presencia se l
 
 ## Pendiente
 
-- El mensaje de error de CP/M 3 puede nombrar la unidad equivocada: con `PIP K:=H:*.COM` y SD1 sin responder sale `CP/M Error On H: Read/Only Disk` (BDOS 21 sobre un archivo de K:).
 - Una tarjeta que acepta las escrituras y no las guarda no se nota hasta que lo escrito sale de la caché. Se podría verificar escribiendo y releyendo un sector de prueba (`CHKDSK d: /V`, o al montar).
 - Una tarjeta que deja de responder con el contacto puesto retiene sus bloques sucios en la caché hasta que vuelve o se saca; si llenan la caché, las otras unidades dan error de escritura mientras tanto.
 

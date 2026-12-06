@@ -762,13 +762,11 @@ unlog_drv:
 b_seldsk:
         ld a,e
         and 0Fh
-        push af
-        call fs_select
-        pop bc
+        ld ix,(CURP)            ; queda puesta aunque no ande: si no, un
+        ld (ix+P_DRV),a         ; programa que no mira el FF (PIP) seguia
+        call fs_select          ; escribiendo con la unidad 0 en la de antes
         ld a,0FFh
         jp c,ret_a
-        ld ix,(CURP)
-        ld (ix+P_DRV),b
         xor a
         jp ret_a
 

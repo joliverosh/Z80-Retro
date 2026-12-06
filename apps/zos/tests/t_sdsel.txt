@@ -1,0 +1,21 @@
+~A>
+PIP A:=H:ASM.COM
+~A>
+PIP B:=H:DDT.COM
+~A>
+MOUNT L: 2 1
+~A>
+FORMAT L:
+~(y/N)
+y
+~A>
+!eject 1
+!wait 300
+B:
+~B>
+PIP L:=A:ASM.COM
+~B>
+DIR B:
+~B>
+DIR A:
+~B>

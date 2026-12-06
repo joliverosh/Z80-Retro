@@ -1524,12 +1524,45 @@ dir_write:
         scf
         ret
 .sd:
+        res 6,(ix+3)            ; primero los datos de esa tarjeta, despues el
+        xor a                   ; directorio: si la tarjeta sale en el medio, un
+        ld (FERR),a             ; archivo del directorio no queda sin sus datos
+        ld a,(ix+3)
+        and 3
+        push ix
+        call card_sync
+        pop ix
         set 6,(ix+3)
-        xor a                   ; solo cuenta el error de esta escritura (FERR
-        ld (FERR),a             ; podia venir de otra tarjeta, de antes)
-        call slot_flush
+        ld a,(FERR)             ; los datos no se pudieron escribir: el
+        rra                     ; directorio queda pendiente
+        ret c
+        call slot_flush         ; (FERR solo cuenta lo de esta tarjeta)
         ld a,(FERR)
         rra
+        ret
+
+; card_sync: A = tarjeta. Escribe sus ranuras sucias (FERR = 1 si alguna fallo)
+card_sync:
+        or 0C0h                 ; valida, sucia, de esa tarjeta
+        ld c,a
+        ld a,(CNPG)
+        or a
+        ret z
+        ld b,a
+        ld ix,SLOTS
+.p:     push bc
+        ld b,32
+.s:     push bc
+        ld a,(ix+3)
+        and 0C3h
+        cp c
+        call z,slot_flush
+        ld de,8
+        add ix,de
+        pop bc
+        djnz .s
+        pop bc
+        djnz .p
         ret
 
 ; ---------------------------------------------------------------------------

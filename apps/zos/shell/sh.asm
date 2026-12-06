@@ -1099,12 +1099,21 @@ exec1:  ld de,CMD
         sub 'A'
         cp 16
         jp nc,err_drv
+        push af
+        ld c,25                 ; la de antes: si la nueva no anda, se vuelve
+        call BDOS               ; a ella (la BDOS 14 la deja puesta igual)
+        ld (TMP),a
+        pop af
         ld e,a
         ld c,14
         call BDOS
         or a
-        jp nz,err_drv
-        ret
+        ret z
+        ld a,(TMP)
+        ld e,a
+        ld c,14
+        call BDOS
+        jp err_drv
 .cmd:   ; busca en la tabla de ordenes internas
         ld (ARGP),hl
         ld ix,cmdtab
