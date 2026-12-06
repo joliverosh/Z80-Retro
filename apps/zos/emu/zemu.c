@@ -1,3 +1,4 @@
+#include <signal.h>
 /* zemu: emulador de la Z80 CPU Rev 2.2 / ZEPHYRUS para probar ZOS.
  * Z80 (superzazu/z80, MIT), MMU de 4 ventanas (60h-63h, activacion bit 0 de 64h),
  * SIO A/B (80h-83h), CTC (40h-43h), SPI por software (68h/69h, CS en 64h) con
@@ -22,7 +23,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <pty.h>
-static int ptyfd = -1; static unsigned long long ptynext;
+static int ptyfd = -1; static unsigned long long ptynext; static int noflow = 0;  /* NOFLOW=1: la pty no mira RTS (picocom sin --flow h) */
 #include "z80.h"
 
 static uint8_t flash[512*1024];
@@ -176,7 +177,9 @@ static char recent[2][256]; static int recn[2]; static char waitfor[2][128];
 static unsigned long long quiet = 0; static int endq = 3; static int tracesys = 0;
 static int ius_sio = 0, ius_ctc = -1;
 
-static void sio_rx(sio_t *s, uint8_t c) { if (!(s->wr[3] & 1)) return; if (s->rxn < 3) s->rx[s->rxn++] = c; }
+static long overruns[2], rxoff[2]; static volatile int stopreq; static unsigned long long lat_since, lat_max; static int lat_pc, lat_pc0, lat_pg, lat_pg0;
+static void on_term(int s) { (void)s; stopreq = 1; }
+static void sio_rx(sio_t *s, uint8_t c) { if (!(s->wr[3] & 1)) { rxoff[s - sio]++; return; } if (s->rxn < 3) s->rx[s->rxn++] = c; else overruns[s - sio]++; }
 static uint8_t sio_vec(void) {
   /* prioridad: A rx, A tx, B rx, B tx */
   uint8_t base = sio[1].wr[2]; int sav = sio[1].wr[1] & 4; int code;
@@ -335,15 +338,16 @@ int main(int argc, char **argv) {
   if (inter) { tcgetattr(0, &oldt); struct termios t = oldt; cfmakeraw(&t); tcsetattr(0, TCSANOW, &t); raw = 1; atexit(restore);
     fcntl(0, F_SETFL, O_NONBLOCK); rt = 1; }
 
-  tracesys = getenv("TRACESYS") != NULL; doprof = getenv("PROF") != NULL;
+  noflow = getenv("NOFLOW") != NULL; signal(SIGTERM, on_term); tracesys = getenv("TRACESYS") != NULL; doprof = getenv("PROF") != NULL;
   z80_init(&cpu); cpu.read_byte = rd; cpu.write_byte = wr; cpu.port_in = pin; cpu.port_out = pout;
   long long t0 = now_us(); unsigned long long lastpoll = 0;
   unsigned long long prev = 0;
   for (;;) {
+    if (sio[1].rxip && !lat_since) { lat_since = cpu.cyc; lat_pc0 = cpu.pc; lat_pg0 = pg[0]; }
     /* interrupciones: SIO antes que CTC (cadena) */
     if (cpu.iff1 && !cpu.iff_delay && !cpu.int_pending && cpu.interrupt_mode == 2) {
       int sreq = sio[0].rxip || sio[0].txip || sio[1].rxip || sio[1].txip;
-      if (sreq && !ius_sio) { z80_gen_int(&cpu, sio_vec()); ius_sio = 1; }
+      if (sreq && !ius_sio) { if (lat_since) { unsigned long long l = cpu.cyc - lat_since; if (l > lat_max) { lat_max = l; lat_pc = lat_pc0; lat_pg = lat_pg0; } lat_since = 0; } z80_gen_int(&cpu, sio_vec()); ius_sio = 1; }
       else if (!ius_sio && ius_ctc < 0) {
         for (int i = 0; i < 4; i++) if (ctc[i].ip) { ctc[i].ip = 0; ius_ctc = i; z80_gen_int(&cpu, ctcvec | (i << 1)); break; }
       }
@@ -371,7 +375,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; i++) { sio_t *s = &sio[i];
       if (s->txbusy && cpu.cyc >= s->txdone) { s->txbusy = 0; if (s->wr[1] & 2) s->txip = 1; } }
     { static int dbg=0; if (ptyfd>=0 && getenv("PTYDBG") && ++dbg % 2000000 == 0) fprintf(stderr, "[pty rxn=%d wr5=%02X]", sio[1].rxn, sio[1].wr[5]); }
-    if (ptyfd >= 0 && cpu.cyc >= ptynext && sio[1].rxn < 3 && (sio[1].wr[5] & 2)) {
+    if (ptyfd >= 0 && cpu.cyc >= ptynext && (noflow || (sio[1].rxn < 3 && (sio[1].wr[5] & 2)))) {
       unsigned char c; if (read(ptyfd, &c, 1) == 1) { sio_rx(&sio[1], c); sio_eval(&sio[1]); ptynext = cpu.cyc + (unsigned long long)(10.0 * mhz * 1e6 / 115200.0); }
       else ptynext = cpu.cyc + 2000;
     }
@@ -386,11 +390,14 @@ int main(int argc, char **argv) {
       if (scA && !sio[0].script && cpu.cyc - last_out[0] > quiet * endq) break;
     }
     if (maxcyc && cpu.cyc >= maxcyc) break;
+    if (stopreq) break;
   }
   dumpall();
   if (doprof) { FILE *pf = fopen("prof.out", "w"); fprintf(pf, "user %u\n", profu); for (int i = 0; i < 65536; i++) if (prof[i]) fprintf(pf, "%04X %u\n", i, prof[i]); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "u%04X %u\n", i, profua[i]); fclose(pf);
     pf = fopen("profu.out", "w"); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "%04X %u\n", i, profua[i]); fclose(pf); }
   fprintf(stderr, "\n[zemu] %.2f s emulados, PC=%04X pg0=%02X\n", cpu.cyc / (mhz * 1e6), cpu.pc, pg[0]);
+  if (lat_max) fprintf(stderr, "[zemu] SIO B: espera maxima %llu ciclos, empezo en PC=%04X pg0=%02X\n", lat_max, lat_pc, lat_pg);
+  if (overruns[0] || overruns[1]) fprintf(stderr, "[zemu] SIO desbordes: A %ld, B %ld\n", overruns[0], overruns[1]);
   return 0;
 }
 static void dumpall(void) {

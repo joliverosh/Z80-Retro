@@ -73,10 +73,11 @@ recv:   ; el FCB 2 tiene el nombre (el CCP/ZOS lo arma en 6Ch); se pasa a fcb
         ld de,fcb
         ld bc,16
         ldir
-        call clrfcb
+        call totmp              ; se recibe en XFERTMP.$$$: el archivo que ya
+        call clrfcb             ; estaba no se toca hasta que llega todo bien
         ld de,fcb
         ld c,19
-        call BDOS               ; borra el anterior
+        call BDOS
         call clrfcb
         ld de,fcb
         ld c,22
@@ -88,6 +89,7 @@ recv:   ; el FCB 2 tiene el nombre (el CCP/ZOS lo arma en 6Ch); se pasa a fcb
         xor a
         ld (limit),a
         call rxdata
+        call fromtmp
         ld de,m_done
         call pstr
         ld hl,(nblk)
@@ -471,6 +473,8 @@ recvb:  ld de,m_recvb
         or a
         jr z,.end
         call yname              ; nombre -> fcb, tamano -> remrec y lastb
+        call keepname           ; (no se muestra ahora: la consola es la linea)
+        call totmp
         ld de,fcb
         ld c,19
         call BDOS
@@ -480,10 +484,10 @@ recvb:  ld de,m_recvb
         call BDOS
         inc a
         jp z,e_make
-        call keepname           ; (no se muestra ahora: la consola es la linea)
         ld a,ACK
         call putb
         call rxdata
+        call fromtmp
         ld hl,(nfiles)
         inc hl
         ld (nfiles),hl
@@ -1163,6 +1167,49 @@ csum:   xor a
         ret
 
 ; ---------------------------------------------------------------- varios
+; totmp: guarda en tgt el nombre de fcb y pone en fcb XFERTMP.$$$ (misma unidad)
+totmp:  ld hl,fcb
+        ld de,tgt
+        ld bc,16
+        ldir
+        ld hl,s_tmp
+        ld de,fcb+1
+        ld bc,11
+        ldir
+        jp clrfcb
+
+; fromtmp: ya cerrado XFERTMP.$$$: borra el archivo de antes y le da su nombre
+fromtmp:
+        ld hl,tgt               ; borrar el de antes
+        ld de,rfcb
+        ld bc,16
+        ldir
+        call clrr
+        ld de,rfcb
+        ld c,19
+        call BDOS
+        ld hl,fcb               ; rfcb: XFERTMP.$$$ y en +16 el nombre nuevo
+        ld de,rfcb
+        ld bc,16
+        ldir
+        ld hl,tgt
+        ld de,rfcb+16
+        ld bc,16
+        ldir
+        ld a,(rfcb)
+        ld (rfcb+16),a
+        ld de,rfcb
+        ld c,23
+        jp BDOS
+clrr:   xor a
+        ld hl,rfcb+12
+        ld b,24
+.z:     ld (hl),a
+        inc hl
+        djnz .z
+        ret
+s_tmp:  db "XFERTMP $$$"
+
 clrfcb: xor a
         ld hl,fcb+12
         ld b,24
@@ -1241,13 +1288,15 @@ eclose: push de
         ld a,(mode)
         cp 'R'
         jp nz,0
-        ld de,fcb               ; lo recibido a medias se borra
-        ld c,16
+        ld de,fcb               ; lo recibido a medias (XFERTMP.$$$) se borra;
+        ld c,16                 ; el archivo que ya estaba queda como estaba
         call BDOS
         call clrfcb
         ld de,fcb
         ld c,19
         call BDOS
+        ld de,m_kept
+        call pstr
         jp 0
 
 m_zos:  db "XFER needs ZOS",13,10,"$"
@@ -1269,7 +1318,8 @@ m_tmo:  db 13,10,"Timeout$"
 m_can:  db 13,10,"Cancelled$"
 m_seq:  db 13,10,"Block out of sequence$"
 m_full: db 13,10,"Disk full$"
-m_retry: db 13,10,"Too many errors$"
+m_retry: db 13,10,"Too many errors (without RTS/CTS? picocom --flow h)$"
+m_kept: db 13,10,"Partial file discarded; the old one, if any, is unchanged",13,10,"$"
 
 mode:   db 0
 blk:    db 0
@@ -1300,6 +1350,8 @@ pfcb:   dw 0,0
 sfcb:   ds 36
 dirbuf: ds 128
 fcb:    ds 36
+tgt:    ds 16               ; el nombre de destino mientras se recibe en XFERTMP.$$$
+rfcb:   ds 36               ; para borrar y renombrar
         ds 128
 stack:
         align 256
