@@ -51,6 +51,10 @@
         VAR DIRTYN, 1
         VAR DIRTYT, 2
         VAR PRESL, 1
+        VAR PRESC, 1            ; lo ultimo que se leyo de los contactos
+        VAR PRESN, 1            ; tics que lleva igual
+        VAR FGDN, 2             ; cache_forget: ranuras sucias perdidas
+        VAR FGDZ, 1             ; cur_dec: ya salio una cifra
         VAR CARDCHG, 1
         VAR TRE, 2              ; BDOS 99: extension logica del registro que queda ultimo
         VAR TRX, 2              ;          la ultima extension logica de la entrada

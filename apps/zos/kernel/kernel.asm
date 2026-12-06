@@ -231,6 +231,7 @@ boot:   di
         in a,(IN64)             ; tarjetas puestas al arrancar
         and 18h
         ld (PRESL),a
+        ld (PRESC),a
         call ctc_init
         ld a,QUANTUM
         ld (QUANT),a
@@ -653,6 +654,15 @@ k_sysexit:
         ld hl,s_ioerr
         call cur_puts
         pop af
+        ld hl,s_ioerrd          ; "drive A"
+        bit 7,a
+        jr z,.dl
+        and 1                   ; 80h + tarjeta: "SD1"
+        add a,'0'
+        ld hl,s_ioerrc
+.dl:    push af
+        call cur_puts
+        pop af
         call cur_putc
         ld hl,s_ioerr2
         call cur_puts
@@ -676,7 +686,9 @@ cur_putc:
         pop af
         ld c,a
         jp tty_putc
-s_ioerr:  db CR,LF,"ZOS: disk error on drive ",0
+s_ioerr:  db CR,LF,"ZOS: disk error on ",0
+s_ioerrc: db "SD",0
+s_ioerrd: db "drive ",0
 s_ioerr2: db ":",CR,LF,0
 
 ; ---------------------------------------------------------------------------
@@ -732,6 +744,20 @@ tick_isr:
         inc (hl)
 .t4:    in a,(IN64)          ; tarjetas puestas o sacadas
         and 18h
+        ld hl,PRESC             ; el cambio vale si dura CDDEB tics (un
+        cp (hl)                 ; contacto que parpadea no saca la tarjeta)
+        ld (hl),a
+        ld hl,PRESN
+        jr z,.t4s
+        ld (hl),0
+        jr .t4b
+.t4s:   ld b,a
+        ld a,(hl)
+        cp CDDEB
+        jr nc,.t4c
+        inc (hl)
+        jr .t4b
+.t4c:   ld a,b
         ld hl,PRESL
         cp (hl)
         jr z,.t4b

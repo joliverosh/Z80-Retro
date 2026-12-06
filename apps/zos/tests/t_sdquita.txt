@@ -1,0 +1,22 @@
+~A>
+MOUNT K: 1 1
+~A>
+FORMAT K:
+~(y/N)
+y
+~A>
+PIP K:=H:*.COM
+~~MORE.COM
+!dead 1
+~A>
+!cdoff 1
+!wait 300
+DIR K:
+~A>
+!cdon 1
+!alive 1
+!wait 300
+MOUNT K: 1 1
+~A>
+DIR K:
+~A>

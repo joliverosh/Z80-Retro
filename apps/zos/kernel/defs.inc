@@ -39,6 +39,7 @@ NOPAGE      equ 00h         ; ventana sin memoria: la pagina 0 de la flash (solo
 ; ---------------------------------------------------------------- nucleo
 NPROC       equ 12
 TICKHZ      equ 120
+CDDEB       equ TICKHZ/10       ; 100 ms con el contacto quieto para dar por sacada o puesta una tarjeta
 QUANTUM     equ 3           ; tics por turno
 
 ; ---------------------------------------------------------------- RAM del nucleo (ventana 1)

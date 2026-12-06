@@ -54,7 +54,7 @@ typedef struct {
   uint8_t cmd[6]; int cmdn;
   uint8_t resp[600]; int rn, rp;   /* cola de salida */
   int app, idle, wrstate, wrn; uint8_t wbuf[514]; uint32_t waddr;
-  int ccs; int present;
+  int ccs; int present; int cdoff; int dead; unsigned long long cdback;
 } sd_t;
 static sd_t sd[2];
 
@@ -106,7 +106,7 @@ static int spi_cs(void) {          /* tarjeta seleccionada o -1 */
 }
 static int miso = 1;
 static void spi_clock(int mosi) {  /* flanco de subida */
-  int c = spi_cs(); if (c < 0 || !sd[c].f || !sd[c].present) { miso = 1; return; }
+  int c = spi_cs(); if (c < 0 || !sd[c].f || !sd[c].present || sd[c].dead) { miso = 1; return; }
   sd_t *s = &sd[c];
   miso = (s->outb >> (7 - s->bitn)) & 1;
   s->inb = (s->inb << 1) | (mosi & 1);
@@ -200,7 +200,8 @@ static uint8_t pin(z80 *z, uint8_t p) {
     v |= miso & 1;
     int sda = ((latch64 & 2) ? 1 : 0) && sda_out;
     v |= sda << 1;
-    if (sd[0].f && sd[0].present) v |= 0x08; if (sd[1].f && sd[1].present) v |= 0x10;
+    for (int q = 0; q < 2; q++) if (sd[q].cdback && cpu.cyc >= sd[q].cdback) { sd[q].cdoff = 0; sd[q].cdback = 0; }
+    if (sd[0].f && sd[0].present && !sd[0].cdoff) v |= 0x08; if (sd[1].f && sd[1].present && !sd[1].cdoff) v |= 0x10;
     return v; }
   case 0x80: case 0x81: { sio_t *s = &sio[p == 0x81 ? 0 : 1]; uint8_t c = 0;
     if (s->rxn) { c = s->rx[0]; memmove(s->rx, s->rx + 1, 2); s->rxn--; if (tracesys) fprintf(stderr, "<rx %02X>", c); }
@@ -267,6 +268,15 @@ static int script_feed(sio_t *s, int ch) {
   if (s->line[0] == '!') { int n = s->line[strlen(s->line)-2] - '0'; if (n < 0 || n > 1) n = 0;
     if (!strncmp(s->line, "!wait", 5)) waituntil[ch] = cpu.cyc + (unsigned long long)(atof(s->line + 5) * mhz * 1000);  /* !wait ms */
     else if (!strncmp(s->line, "!eject", 6)) sd[n].present = 0;
+    /* !cdoff n / !cdon n: solo el contacto de deteccion (la tarjeta sigue respondiendo);
+       !dead n / !alive n: la tarjeta deja de responder y vuelve sin iniciar (el contacto sigue) */
+    else if (!strncmp(s->line, "!cdoff", 6)) sd[n].cdoff = 1;
+    else if (!strncmp(s->line, "!cdon", 5)) sd[n].cdoff = 0;
+    else if (!strncmp(s->line, "!blip", 5)) { /* !blip n ms: el contacto se abre ms milisegundos */
+      int bn = s->line[6] - '0'; if (bn < 0 || bn > 1) bn = 0;
+      sd[bn].cdoff = 1; sd[bn].cdback = cpu.cyc + (unsigned long long)(atof(s->line + 8) * mhz * 1000); }
+    else if (!strncmp(s->line, "!dead", 5)) sd[n].dead = 1;
+    if (!strncmp(s->line, "!alive", 6)) { sd[n].dead = 0; sd[n].idle = 1; sd[n].ccs = 0; sd[n].cmdn = 0; sd[n].wrstate = 0; sd[n].bitn = 0; }
     if (!strncmp(s->line, "!insert", 7)) { sd[n].present = 1; sd[n].idle = 1; sd[n].ccs = 0; sd[n].cmdn = 0; sd[n].wrstate = 0; sd[n].bitn = 0; }
     s->ll = s->lp = 0; return 1; }
   if (s->line[0] == '~') { int L = strlen(s->line); if (L && s->line[L-1] == '\n') s->line[--L] = 0; strncpy(waitfor[ch], s->line + (s->line[1] == '~' ? 2 : 1), 127); s->ll = s->lp = 0; return 1; }

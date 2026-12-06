@@ -1,0 +1,45 @@
+~A>
+MOUNT K: 1 1
+~A>
+FORMAT K:
+~(y/N)
+y
+~A>
+PIP K:=H:*.COM
+~~ED.COM
+!blip 1 60
+~~PIP.COM
+!blip 1 60
+~~VI.COM
+!blip 1 60
+~~GREP.COM
+!blip 1 60
+~~SORT.COM
+!blip 1 60
+~~AWK.COM
+!blip 1 60
+~~NL.COM
+!blip 1 60
+~~ZAS.COM
+!blip 1 60
+~~SHA256.COM
+!blip 1 60
+~~CALC.COM
+!blip 1 60
+~~TAIL.COM
+!blip 1 60
+~A>
+SYNC
+~A>
+REBOOT
+~A>
+MOUNT K: 1 1
+~A>
+DIR K:
+~A>
+CMP K:VI.COM H:VI.COM
+~)
+CMP K:AWK.COM H:AWK.COM
+~)
+CMP K:LESS.COM H:LESS.COM
+~)

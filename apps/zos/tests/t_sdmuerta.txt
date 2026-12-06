@@ -1,0 +1,32 @@
+~A>
+MOUNT K: 1 1
+~A>
+FORMAT K:
+~(y/N)
+y
+~A>
+PIP K:=H:*.COM
+~~PRIMOS.COM
+!dead 1
+~A>
+PIP B:=H:*.COM
+~A>
+!alive 1
+SYNC
+~A>
+REBOOT
+~A>
+MOUNT K: 1 1
+~A>
+DIR K:
+~A>
+CMP K:LESS.COM H:LESS.COM
+~)
+CMP K:XFER.COM H:XFER.COM
+~)
+CMP K:SHA256.COM H:SHA256.COM
+~)
+CMP K:TAIL.COM H:TAIL.COM
+~)
+CMP K:TALK.COM H:TALK.COM
+~)

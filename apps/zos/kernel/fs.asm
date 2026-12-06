@@ -400,9 +400,20 @@ sd_rw:  ld (SDOP),a
         ld (hl),0
         pop bc
         djnz .try
+        ld a,(FTYPE)            ; la unidad actual es de esta tarjeta: su letra
+        dec a
+        jr nz,.oc
+        ld a,(FDEV)
+        ld b,a
+        ld a,(SDCARD)
+        cp b
+        jr nz,.oc
         ld a,(FDRV)
         add a,'A'
-        ld (IOERR),a
+        jr .se
+.oc:    ld a,(SDCARD)           ; si no (la cache escribia otra): la tarjeta
+        or 80h
+.se:    ld (IOERR),a
         scf
         ret
 .ok:    pop bc
@@ -508,11 +519,21 @@ cache_shrink:
         call slot_addr
         push hl
         pop ix
+        push ix
+        ld b,32                 ; primero se escribe lo sucio
+.w:     push bc
+        call slot_flush
+        pop bc
+        bit 6,(ix+3)
+        jr nz,.keep             ; no se pudo: la pagina se queda
+        ld de,8
+        add ix,de
+        djnz .w
+        pop ix
         ld b,32
 .s:     push bc
         bit 7,(ix+3)
         jr z,.n
-        call slot_flush
         call slot_unhash
         ld (ix+3),0
 .n:     ld de,8
@@ -539,6 +560,9 @@ cache_shrink:
         pop hl
         or a
         ret
+.keep:  pop ix
+        ld hl,CNPG
+        inc (hl)
 .no:    pop ix
         pop bc
         pop de
@@ -608,11 +632,21 @@ cache_get:
         jr slot_map
 .miss:  ld hl,CMISS
         call inc32
+        ld b,8                  ; hasta 8 ranuras
+.vic:   push bc
         call victim             ; IX
+        pop bc
         bit 7,(ix+3)
         jr z,.free
+        push bc
         call slot_flush
-        call slot_unhash
+        pop bc
+        bit 6,(ix+3)            ; no se pudo escribir: no se reemplaza
+        jr z,.evict
+        djnz .vic
+        scf                     ; (IOERR ya dice la unidad)
+        ret
+.evict: call slot_unhash
 .free:  ld hl,(CG_LBA)
         ld (ix+0),l
         ld (ix+1),h
@@ -835,6 +869,8 @@ cache_sync:
 ; cache_forget: A = tarjeta. Olvida (sin escribir) lo que la cache tiene de ella
 cache_forget:
         ld c,a
+        ld hl,0
+        ld (FGDN),hl            ; ranuras sucias que se pierden
         ld a,(CNPG)
         ld l,a
         ld h,0
@@ -854,7 +890,12 @@ cache_forget:
         and 3
         cp c
         jr nz,.n
-        push bc
+        bit 6,(ix+3)
+        jr z,.f
+        ld de,(FGDN)
+        inc de
+        ld (FGDN),de
+.f:     push bc
         call slot_unhash
         pop bc
         ld (ix+3),0
@@ -1484,6 +1525,8 @@ dir_write:
         ret
 .sd:
         set 6,(ix+3)
+        xor a                   ; solo cuenta el error de esta escritura (FERR
+        ld (FERR),a             ; podia venir de otra tarjeta, de antes)
         call slot_flush
         ld a,(FERR)
         rra
@@ -1638,7 +1681,23 @@ card_check:
 card_gone:
         push af
         call cache_forget
+        ld hl,(FGDN)            ; quedaba algo sin escribir: avisar
+        ld a,h
+        or l
+        jr z,.q
+        ld hl,s_gone
+        call cur_puts
         pop af
+        push af
+        add a,'0'
+        call cur_putc
+        ld hl,s_gone1
+        call cur_puts
+        ld hl,(FGDN)
+        call cur_dec
+        ld hl,s_gone2
+        call cur_puts
+.q:     pop af
         ld c,a
         ld e,a
         ld d,0
@@ -1672,6 +1731,38 @@ card_gone:
         inc a
         djnz .d
         ret
+
+; cur_dec: HL (hasta 999) en decimal, en la consola del proceso
+cur_dec:
+        xor a
+        ld (FGDZ),a
+        ld de,100
+        call .d
+        ld de,10
+        call .d
+        ld a,l
+        add a,'0'
+        jp cur_putc
+.d:     ld a,'0'-1
+.l:     inc a
+        or a
+        sbc hl,de
+        jr nc,.l
+        add hl,de
+        cp '0'
+        jr nz,.p
+        ld a,(FGDZ)
+        or a
+        ret z
+        ld a,'0'
+.p:     ld (FGDZ),a
+        push hl
+        call cur_putc
+        pop hl
+        ret
+s_gone:  db CR,LF,"ZOS: SD",0
+s_gone1: db " removed, ",0
+s_gone2: db " block(s) not written",CR,LF,0
 
 ; fs_sync: todo lo pendiente a la tarjeta
 fs_sync:
