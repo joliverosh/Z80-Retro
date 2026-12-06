@@ -23,7 +23,8 @@ Con ZOS en la flash, se usan montando ese disco: `MOUNT I: 152` e `I:DF`, etc.
 ## Juegos y demostraciones
 
 Desde el 6-dic-2026 la H: de la flash lleva solo el sistema; estos pasaron al disco 152. No se copian
-aquí: se toman de donde se arman.
+aquí: se toman de donde se arman (los de `apps/cpmc`, con `apps/cpmc-zos.patch`, como estaban en la
+flash).
 
 | Programa | De |
 |---|---|
