@@ -4,7 +4,7 @@ Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca des
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
-- **0.8.2 (6-dic-2026): las tarjetas que fallan ya no se llevan datos en silencio.** Con una microSD de 32 GB en SD1, PIP copiaba unos archivos, decía `NO DIRECTORY SPACE` y, al reiniciar, K: estaba vacía, sin ningún aviso. Cuatro cosas:
+- **0.8.2 (6-dic-2026): las tarjetas que fallan ya no se llevan datos en silencio.** Con una microSD de 32 GB en SD1, PIP copiaba unos archivos, decía `NO DIRECTORY SPACE` y, al reiniciar, K: estaba vacía, sin ningún aviso. Esa tarjeta resultó dañada (acepta las escrituras y no guarda nada: leída en Linux es toda FF; ZOS veía bien lo que seguía en la caché y FF al volver a leer, y una entrada FF no está libre), pero buscando la causa salieron cuatro cosas que sí eran de ZOS:
   - El contacto de detección de cada zócalo se lee en cada tic; un solo tic distinto bastaba para dar la tarjeta por sacada, olvidar su caché (lo no escrito incluido) y desmontar sus unidades. Ahora el cambio tiene que durar 100 ms (`CDDEB`). En zemu, 11 cortes de 60 ms (`!blip 1 60`) durante `PIP K:=H:*.COM`: con la 0.8.1 la copia se corta (`Invalid Drive`); con la 0.8.2 los 38 archivos quedan idénticos.
   - Si una tarjeta se saca con bloques todavía sin escribir, lo dice: `ZOS: SD1 removed, 27 block(s) not written`.
   - La caché ya no reemplaza una ranura sucia que no se pudo escribir (antes la botaba): prueba otras hasta 8 y, si ninguna sirve, da error de disco; `cache_shrink` tampoco devuelve una página con algo que no se pudo escribir. Lo pendiente se vuelve a intentar cada 2 s y llega a la tarjeta cuando vuelve a responder (`!dead 1` / `!alive 1`: los 38 archivos quedan bien).
@@ -549,6 +549,7 @@ Sin tarjeta en la ranura 2, ZLoader dice `SDCard2 YES` (el bit de presencia se l
 ## Pendiente
 
 - El mensaje de error de CP/M 3 puede nombrar la unidad equivocada: con `PIP K:=H:*.COM` y SD1 sin responder sale `CP/M Error On H: Read/Only Disk` (BDOS 21 sobre un archivo de K:).
+- Una tarjeta que acepta las escrituras y no las guarda no se nota hasta que lo escrito sale de la caché. Se podría verificar escribiendo y releyendo un sector de prueba (`CHKDSK d: /V`, o al montar).
 - Una tarjeta que deja de responder con el contacto puesto retiene sus bloques sucios en la caché hasta que vuelve o se saca; si llenan la caché, las otras unidades dan error de escritura mientras tanto.
 
 - XSUB: `^x` en los `.SUB` (para darle `^Z` a ED).
