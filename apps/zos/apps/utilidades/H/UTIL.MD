@@ -26,6 +26,7 @@ Programas chicos para ZOS y CP/M 2.2 (también MP/M II), en el disco 152 (H: de 
 | `UNERA [d:]nombre [usuario]` / `UNERA d:` | recupera un archivo borrado / lista los borrados |
 | `AT hh:mm orden` / `AT +n[H] orden` | corre una orden a una hora (solo ZOS) |
 | `CRON [archivo] [-L log]` | corre órdenes a sus horas según CRONTAB (solo ZOS) |
+| `LESS archivo` / `orden \| LESS` | mira un texto hacia adelante y hacia atrás, y busca |
 
 ## DIFF
 
@@ -172,6 +173,27 @@ AT y CRON quedan en segundo plano: `PS` los muestra y `KILL n` los para (cada un
 ```
 
 Cada campo: `*`, un número, `a-b`, una lista `a,b,c`, y `/k` (cada k) después de `*` o de un rango. Semana 0-6 (0 y 7 domingo). Si día y semana no son `*`, basta con que case uno. En el log va una línea con la fecha y la orden antes de su salida.
+
+## LESS
+
+```
+LESS CRON.LOG          un archivo
+DIR | LESS             la salida de una orden (se copia a $LESS.$$$ y se borra al salir)
+```
+
+| Teclas | |
+|---|---|
+| `ESPACIO` `f` `^F` AvPág | pantalla siguiente |
+| `b` `^B` RePág | pantalla anterior |
+| `RETURN` `j` `e` `^N` ↓ | una línea abajo |
+| `k` `y` `^P` ↑ | una línea arriba |
+| `d` / `u` | media pantalla abajo / arriba |
+| `g` `<` Inicio / `G` `>` Fin | principio / final |
+| `/texto RETURN` | busca hacia abajo, sin distinguir mayúsculas; `n` busca otra vez |
+| `h` `?` | ayuda en la línea de abajo |
+| `q` `Q` `ESC` `^C` | sale |
+
+No carga el archivo: la pantalla es una posición, y para moverse busca los saltos de línea a un lado o al otro leyendo de a 1 KB. Abrir o ir al final de un archivo de 200 KB es inmediato; buscar de punta a punta lleva unos 20 s (casi todo es leer la SD), y cualquier tecla para la búsqueda. Abajo dice el nombre, la línea y el porcentaje; después de `G` o de buscar desde lejos, solo el porcentaje (no sabe el número de línea sin contar desde el principio). Pantalla VT100 de 80×24; las líneas de más de 79 columnas se cortan con `>` y los TAB van de 8 en 8. Con la salida redirigida (`LESS A > B`) solo copia. Hecho con HI-TECH C 3.09-21 (`fuentes/htc/LESS.C` y `ESCANEAR.AS`).
 
 ## Probado
 
