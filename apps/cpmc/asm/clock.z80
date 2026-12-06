@@ -5,6 +5,9 @@
 ;   CP/M 3    la hora del BDOS (funcion 105)
 ;   CP/M 2.2  lee el DS1307 directamente, por I2C (ZIOS 34, RST 30h)
 ;
+; En MP/M y ZOS duerme 1/4 s entre vistazos al reloj (BDOS 141) y redibuja
+; solo los digitos que cambiaron; la fecha, solo cuando cambia el dia.
+;
 ; Armar: asm/mkasm.sh clock (deja CLOCK.COM en apps/cpmc)
 ; (clock.c es la version anterior en C, solo para MP/M)
 
@@ -31,6 +34,17 @@ NOMPM:  LD      A,L
         JR      C,SISTEM
         INC     A               ; 1 = CP/M 3
 SISTEM: LD      (SIS),A
+        LD      HL,(0FFDCh)     ; la firma de ZOS: puede dormir con BDOS 141
+        LD      DE,'O'*256+'Z'
+        OR      A
+        SBC     HL,DE
+        JR      NZ,NOZOS
+        LD      A,(0FFDEh)
+        CP      'S'
+        JR      NZ,NOZOS
+        LD      A,1
+        LD      (ESZOS),A
+NOZOS:
 
         CALL    HORA            ; antes de borrar la pantalla: hay reloj?
         JR      NC,EMPIEZA
@@ -39,6 +53,10 @@ SISTEM: LD      (SIS),A
         RST     0
 
 EMPIEZA:LD      HL,INICIO       ; esconde el cursor y borra
+        CALL    PSTR
+        LD      DE,20*256+35    ; el pie, una vez
+        CALL    GOTOXY
+        LD      HL,PIEOP
         CALL    PSTR
 
 LAZO:   CALL    HORA
@@ -54,11 +72,14 @@ TECLA:  LD      C,6             ; alguna tecla?
         CALL    BDOS
         OR      A
         JR      NZ,SALE
+        LD      A,(ESZOS)
+        OR      A
+        JR      NZ,DUERME
         LD      A,(SIS)
         CP      2
         JR      NZ,LAZO
-        LD      C,141           ; MP/M: espera 6 tics y deja la CPU a los demas
-        LD      DE,6
+DUERME: LD      C,141           ; MP/M y ZOS: 1/4 s (15 tics de 60 Hz) sin
+        LD      DE,15           ; gastar CPU
         CALL    BDOS
         JR      LAZO
 
@@ -239,52 +260,35 @@ ARMA:   LD      A,(HL)
 
         LD      HL,CIAN
         CALL    PSTR
-        LD      C,0             ; fila del dibujo, 0..4
-FILA:   LD      A,Y0
-        ADD     A,C
-        LD      D,A
-        LD      E,X0
-        CALL    GOTOXY
-        XOR     A
-        LD      (INV),A
-        LD      HL,TXT
-        LD      B,8
-CAR:    PUSH    BC
+        LD      HL,TXT          ; solo los caracteres que cambiaron
+        LD      DE,PREV
+        LD      B,0             ; posicion, 0..7
+CARS:   LD      A,(DE)
+        CP      (HL)
+        JR      Z,IGUAL
+        LD      A,(HL)
+        LD      (DE),A
         PUSH    HL
-        LD      A,(HL)          ; la fila C del glifo
-        LD      L,A
-        ADD     A,A
-        ADD     A,A
-        ADD     A,L             ; * 5
-        ADD     A,C
-        LD      E,A
-        LD      D,0
-        LD      HL,FUENTE
-        ADD     HL,DE
-        LD      D,(HL)          ; los 3 bits de la fila
-        LD      E,4             ; de izquierda a derecha: 4, 2, 1
-PIXEL:  LD      A,D
-        AND     E
-        JR      Z,APAGA
-        LD      A,1
-APAGA:  CALL    MODO
-        CALL    DOS
-        SRL     E
-        JR      NZ,PIXEL
-        XOR     A               ; el espacio entre caracteres
-        CALL    MODO
-        CALL    DOS
-        POP     HL
+        PUSH    DE
+        PUSH    BC
+        CALL    GLIFO
         POP     BC
-        INC     HL
-        DJNZ    CAR
-        INC     C
-        LD      A,C
-        CP      5
-        JR      C,FILA
+        POP     DE
+        POP     HL
+IGUAL:  INC     HL
+        INC     DE
+        INC     B
+        LD      A,B
+        CP      8
+        JR      C,CARS
         LD      HL,NORMAL
         CALL    PSTR
 
+        LD      A,(DIA)         ; la fecha, solo si cambio el dia
+        LD      HL,ULTDIA
+        CP      (HL)
+        RET     Z
+        LD      (HL),A
         LD      DE,14*256+30    ; la fecha: "November 17, 2026"
         CALL    GOTOXY
         LD      A,(MES)
@@ -314,19 +318,55 @@ NOMBRE: CALL    PSTR
         LD      HL,BLANCO
         CALL    PSTR
 
-        LD      DE,20*256+26    ; el pie
-        CALL    GOTOXY
-        LD      A,(SIS)
-        LD      HL,NCPM2
-        OR      A
-        JR      Z,PIE
-        LD      HL,NCPM3
-        DEC     A
-        JR      Z,PIE
-        LD      HL,NMPM
-PIE:    CALL    PSTR
-        LD      HL,TECLAS
+        LD      HL,BLANCO
         JP      PSTR
+
+; GLIFO: A = caracter (0-9, 10 = dos puntos), B = posicion 0..7: sus 5 filas
+GLIFO:  LD      L,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,L             ; * 5
+        LD      E,A
+        LD      D,0
+        LD      HL,FUENTE
+        ADD     HL,DE
+        LD      A,B             ; columna: X0 + 8 * posicion
+        ADD     A,A
+        ADD     A,A
+        ADD     A,A
+        ADD     A,X0
+        LD      (COL),A
+        LD      C,0             ; fila 0..4
+GFILA:  PUSH    HL
+        LD      A,Y0
+        ADD     A,C
+        LD      D,A
+        LD      A,(COL)
+        LD      E,A
+        CALL    GOTOXY
+        POP     HL
+        XOR     A
+        LD      (INV),A
+        LD      D,(HL)          ; los 3 bits de la fila
+        PUSH    HL
+        LD      E,4             ; de izquierda a derecha: 4, 2, 1
+GPIX:   LD      A,D
+        AND     E
+        JR      Z,GAPAGA
+        LD      A,1
+GAPAGA: CALL    MODO
+        CALL    DOS
+        SRL     E
+        JR      NZ,GPIX
+        XOR     A
+        CALL    MODO
+        POP     HL
+        INC     HL
+        INC     C
+        LD      A,C
+        CP      5
+        JR      C,GFILA
+        RET
 
 ; MODO: A = 1 video inverso, 0 normal; manda el ESC solo si cambia
 MODO:   LD      HL,INV
@@ -432,14 +472,15 @@ NORMAL: DB      ESC,'[0m',0
 REV:    DB      ESC,'[7m',0
 NOREV:  DB      ESC,'[27m',0
 BLANCO: DB      '   ',0
-NCPM2:  DB      'CP/M 2.2',0
-NCPM3:  DB      'CP/M 3',0
-NMPM:   DB      'MP/M II',0
-TECLAS: DB      ' ZEPHYRUS - any key to exit',0
+PIEOP:  DB      'OPIFEX 2026',0
 NORTC:  DB      'CLOCK: no clock found (DS1307)',13,10,0
 
 ULTIMO: DB      0FFh
 INTENT: DB      0
+ESZOS:  DB      0
+ULTDIA: DB      0FFh
+COL:    DB      0
+PREV:   DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
 
 SIS     EQU     $               ; 0 CP/M 2.2, 1 CP/M 3, 2 MP/M
 INV     EQU     SIS+1

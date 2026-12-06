@@ -103,6 +103,8 @@ n_rawread:
         call cur_tty
         call tty_avail
         jr nz,.again
+        ld hl,(TICKS)           ; mira la consola en cada tic: el plazo es ya
+        ld (TNEXT),hl
         ld hl,TSLEEP
         inc (hl)
         ld hl,TICKS

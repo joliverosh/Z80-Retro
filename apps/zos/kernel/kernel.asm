@@ -777,9 +777,19 @@ tick_isr:
         ld iy,(VCTTY)
         ld c,SIOA_C
         call vc_flush
-.t4d:   ld a,(TSLEEP)
-        or a
+.t4d:   ld a,(TSLEEP)           ; los que duermen por tiempo: solo al llegar
+        or a                    ; el plazo mas cercano (TNEXT, ver sleep_t)
         jr z,.t5
+        ld hl,(TICKS)
+        ld de,(TNEXT)
+        or a
+        sbc hl,de
+        bit 7,h
+        jr nz,.t5
+        ld hl,(TICKS)
+        ld de,7FFFh             ; los que vuelven a dormir lo ponen de nuevo
+        add hl,de
+        ld (TNEXT),hl
         ld hl,TICKS
         call wakeup
 .t5:    ld hl,QUANT

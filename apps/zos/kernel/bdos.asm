@@ -14,6 +14,7 @@ _v2 = _v
         VAR SAVUSR, 1
         VAR LOADA, 2
         VAR TSLEEP, 1
+        VAR TNEXT, 2            ; el plazo mas cercano de los que duermen por tiempo
         VAR LMX, 1
         VAR LN, 1               ; (LMX y LN seguidas: sleep las guarda juntas)
         VAR NAMEP, 2
@@ -2360,9 +2361,27 @@ sleep_t:
         sbc hl,de
         bit 7,h
         jr z,.dn
+        ; el tic despierta a los que duermen por tiempo solo cuando llega el
+        ; plazo mas cercano (TNEXT); antes los despertaba en cada tic (120 por
+        ; segundo) y un programa que dormia a ratos (CLOCK) gastaba la CPU en
+        ; cambios de proceso
+        ld e,(ix+P_WAKE)
+        ld d,(ix+P_WAKE+1)
         ld hl,TSLEEP
+        ld a,(hl)
         inc (hl)
-        ld hl,TICKS
+        or a
+        jr z,.tset              ; nadie mas duerme por tiempo
+        ld hl,(TNEXT)
+        ex de,hl                ; HL = nuestro plazo, DE = TNEXT
+        push hl
+        or a
+        sbc hl,de
+        pop de
+        bit 7,h
+        jr z,.tok               ; el nuestro no es antes
+.tset:  ld (TNEXT),de
+.tok:   ld hl,TICKS
         call sleep
         ld hl,TSLEEP
         dec (hl)
