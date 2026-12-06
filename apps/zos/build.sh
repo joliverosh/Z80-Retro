@@ -14,7 +14,12 @@ ZR=${ZR:-../zr}
 # LIFE, MANDEL, PI1K, BENCH, FACTOR y los .BAS menos HANOI y PALITOS, que usan
 # las pruebas) van en el disco 152 (apps/utilidades/H).
 H=""
-for f in $ZR/apps/cpmc/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TAC,REV,ZAS,HEXDUMP,CMP,SHA256,ZIP,UNZIP,CALC,CLOCK,TALK}.COM \
+# Los de apps/cpmc van armados con apps/cpmc-zos.patch (camino rapido de ZOS,
+# entrada redirigida en GREP, WC, MORE y los filtros): los .COM de apps/cpmc
+# del repositorio no lo traen, asi que se toman de apps/hflash (los mismos que
+# van en la flash desde la 0.8.1). CLOCK (asm/clock.z80) ya reconoce ZOS solo.
+for f in apps/hflash/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TAC,REV,ZAS,HEXDUMP,CMP,SHA256,ZIP,UNZIP,CALC}.COM \
+         $ZR/apps/cpmc/CLOCK.COM apps/hflash/TALK.COM \
          apps/utilidades/H/TAIL.COM apps/utilidades/H/LESS.COM apps/XFER.COM $ZR/apps/mpm/prl/SDIR.PRL $ZR/apps/mpm/prl/SHOW.PRL $ZR/apps/mat/PRIMOS.COM $ZR/apps/basic/bas/{HANOI,PALITOS}.BAS; do
   [ -f "$f" ] && H="$H $f"
 done
