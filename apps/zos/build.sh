@@ -10,9 +10,12 @@ asm shell sh.asm
 asm apps xfer.asm
 python3 tools/mksys.py kernel/build/kernel.bin kernel/build/shell.bin kernel/build/kernel2.bin build/ZOS.SYS
 ZR=${ZR:-../zr}
+# H: de la flash: solo el sistema. Los juegos y demostraciones (TETRIS, SNAKE,
+# LIFE, MANDEL, PI1K, BENCH, FACTOR y los .BAS menos HANOI y PALITOS, que usan
+# las pruebas) van en el disco 152 (apps/utilidades/H).
 H=""
-for f in $ZR/apps/cpmc/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TAC,REV,ZAS,BENCH,MANDEL,LIFE,TETRIS,SNAKE,HEXDUMP,CMP,SHA256,ZIP,UNZIP,CALC,FACTOR,CLOCK,TALK}.COM \
-         apps/utilidades/H/TAIL.COM apps/XFER.COM $ZR/apps/mpm/prl/SDIR.PRL $ZR/apps/mpm/prl/SHOW.PRL $ZR/apps/mat/PRIMOS.COM $ZR/apps/pi/PI1K.COM $ZR/apps/basic/bas/*.BAS; do
+for f in $ZR/apps/cpmc/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TAC,REV,ZAS,HEXDUMP,CMP,SHA256,ZIP,UNZIP,CALC,CLOCK,TALK}.COM \
+         apps/utilidades/H/TAIL.COM apps/utilidades/H/LESS.COM apps/XFER.COM $ZR/apps/mpm/prl/SDIR.PRL $ZR/apps/mpm/prl/SHOW.PRL $ZR/apps/mat/PRIMOS.COM $ZR/apps/basic/bas/{HANOI,PALITOS}.BAS; do
   [ -f "$f" ] && H="$H $f"
 done
 python3 tools/pkgx.py $ZR/images/cpm22apps.pkg build/pkg MBASIC.COM PIP.COM STAT.COM ED.COM DUMP.COM ASM.COM LOAD.COM DDT.COM SUBMIT.COM

@@ -303,7 +303,7 @@ PIP toma las dos copias y la línea vacía (que lo termina); `DIR B:` la corre e
 
 ### Disco H: (flash)
 
-MBASIC, PIP, STAT, ED, DUMP, ASM, LOAD, DDT, SUBMIT; ZAS; XFER; SDIR.PRL y SHOW.PRL; VI, MD, MORE, GREP, WC, CAT, HEXDUMP, CMP, SHA256, ZIP, UNZIP; los filtros SORT, UNIQ, SED, AWK, TR, CUT, NL, TAC, REV, HEAD, TAIL; CALC, FACTOR, CLOCK, TALK, BENCH, PRIMOS, PI1K, MANDEL, LIFE, TETRIS, SNAKE, HOLA.Z80 y los .BAS. Quedan 2 KB.
+Solo el sistema: MBASIC, PIP, STAT, ED, DUMP, ASM, LOAD, DDT, SUBMIT; ZAS; XFER; SDIR.PRL y SHOW.PRL; VI, MD, MORE, LESS, GREP, WC, CAT, HEXDUMP, CMP, SHA256, ZIP, UNZIP; los filtros SORT, UNIQ, SED, AWK, TR, CUT, NL, TAC, REV, HEAD, TAIL; CALC, CLOCK, TALK; PRIMOS, HANOI.BAS y PALITOS.BAS (los usan las pruebas). Quedan 40 KB. Desde el 6-dic-2026 los juegos y demostraciones (TETRIS, SNAKE, LIFE, MANDEL y MANDEL.BAS, PI1K, BENCH, FACTOR, ADIVINA.BAS, ALUNIZAJ.BAS, PIEDRA.BAS) van en el disco 152 con las demás utilidades (`apps/utilidades/LEEME.md`).
 
 Los filtros de Semilla, GREP, WC y (desde la 0.8) MORE leen la entrada redirigida (sin unidad, los programas se buscan primero en H:) (`< archivo` o después de `|`) si no se les da archivo. Para eso hay cambios pequeños en `apps/cpmc` (`cpm.c`, `cpm.h`, `filtro.c`, `grep.c`, `wc.c`, `more.c`): `apps/cpmc-zos.patch`. `iszos()` reconoce ZOS por la firma y, como en MP/M, los programas usan el camino rápido (servicio 46 para la salida, BDOS 44 para leer y escribir de a 1 KB, `delay` por la BDOS 141). En CP/M y MP/M siguen igual.
 
