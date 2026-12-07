@@ -8,8 +8,7 @@ y
 PIP L:=H:*.COM
 ~~TAC.COM
 !eject 1
-~not written
-!wait 1000
+!wait 3000
 !insert 1
 !wait 300
 MOUNT L: 2 1

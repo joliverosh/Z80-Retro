@@ -108,6 +108,8 @@ BG      ds 1
 CNT     ds 2
 TMP     ds 4
 T0      ds 4
+TLINE   ds 200              ; TIME: la orden con sus redirecciones (no en LINE:
+                            ; en una tuberia LINE tiene las etapas que siguen)
 ESCST   ds 1
 DRV     ds 1
 CP_P    ds 2
@@ -1392,6 +1394,9 @@ w_ver:  db "VER",0
 w_help: db "HELP",0
 w_sleep: db "SLEEP",0
 w_time: db "TIME",0
+s_tin:  db " <",0
+s_tout: db " >",0
+s_tapp: db " >>",0
 w_top:  db "TOP",0
 w_ramdisk: db "RAMDISK",0
 w_baud: db "BAUD",0
@@ -2407,20 +2412,47 @@ c_sleep:
 
 ; ---------------------------------------------------------------- TIME orden
 ; mide cuanto tarda una orden (interna o programa)
-c_time: call getticks
+c_time: ; la redireccion es de la orden, no de TIME: el shell la deshace (el
+        ; tiempo sale en la consola) y la orden la vuelve a llevar en LINE
+        ld a,(RFL)
+        and 6
+        jr z,.nr
+        ld c,Z_UNRED
+        call BDOS
+.nr:    ; la orden: lo que sigue a TIME pasa al principio de LINE
+        ld hl,(ARGP)
+        ld de,TLINE
+        call strcpy
+        dec de                  ; al 0
+        ld a,(RFL)
+        bit 2,a
+        jr z,.no_in
+        ld hl,s_tin             ; " <" y el nombre
+        call strcpy
+        dec de
+        ld hl,INN
+        call strcpy
+        dec de
+.no_in: ld a,(RFL)
+        bit 1,a
+        jr z,.no_out
+        ld hl,s_tout            ; " >" (o " >>") y el nombre
+        bit 3,a
+        jr z,.o1
+        ld hl,s_tapp
+.o1:    call strcpy
+        dec de
+        ld hl,OUTN
+        call strcpy
+.no_out:
+        call getticks
         ld (T0),hl
         ld a,e
         ld (T0+2),a
-        ; la orden: lo que sigue a TIME pasa al principio de LINE
-        ld hl,(ARGP)
-        ld de,LINE
-.cp:    ld a,(hl)
-        ld (de),a
-        inc hl
-        inc de
-        or a
-        jr nz,.cp
-        call run
+        xor a                   ; la orden, sola (sin '&' ni '|': esos ya los
+        ld (RFL),a              ; separo el shell antes de llegar a TIME)
+        ld hl,TLINE
+        call exec1
         call getticks           ; E:HL - T0
         ld bc,(T0)
         or a

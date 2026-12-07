@@ -1,9 +1,14 @@
-# ZOS 0.8.4 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
+- **1.0 (6-dic-2026).** La versión que se usa todos los días en la Z80 CPU Rev 2.2. Sobre la 0.8.4, solo `TIME` con redirección: `TIME WC < ARCHIVO` corría WC sin la entrada (la redirección se la quedaba TIME) y `TIME DIR > X` mandaba también el tiempo al archivo. Ahora la redirección es de la orden y el tiempo sale en la consola; con una tubería (`TIME TYPE X | WC`) se mide la primera etapa. La firma (FFDF, la llamada 84h, el número de serie) pasa a 10h.
+
+  Lo que la 1.0 trae, en resumen: multitarea con hasta 512 KB y más con RAM de expansión, cuatro consolas virtuales en la SIO A y un shell en la SIO B; la BDOS de CP/M 2.2 entera y casi toda la de CP/M 3 (modo de consola, edición de línea, errores, claves, overlays, la BIOS de 33 entradas); redirección y tuberías; `.SUB`, XSUB, SETDEF; la flash como disco H: y la caché de disco con escritura diferida; arranque desde la flash, desde la SD (BOS 5) o desde `A:ZOS.SYS`; XFER por XMODEM y YMODEM; CRON y AT en el disco 152. Con una tarjeta que falla o que se saca a media escritura avisa y no pierde en silencio lo ya escrito (0.8.2–0.8.3). Ctrl-C para a cualquier programa que no apague las interrupciones ni pise FC00–FFFF.
+
+  **Probado en la placa** (Z80 CPU Rev 2.2, flash SST39SF040): PRUEBA8, TORTURA v3, FUZZ8 (siete semillas), la prueba larga con CRON de 23 h, la SD2 (sacar en caliente a media copia, 0.8.3), CLOCK con la 0.8.4. **No probado a mano en la placa** (pasa en zemu): matar FSTORM a la mitad y la ráfaga de Ctrl-C de TORTURA; de PRUEBA8, MBASIC interactivo, `^P`, `CONIN:` desde la SIO B, `[PAGE]`, `SET [PROTECT=ON]` y el indicador con un programa en segundo plano. Tampoco en la ZEPHYRUS.
 - **XFER del 6-dic-2026 (H: de la flash y disco 152):** recibe en `XFERTMP.$$$` y solo al terminar bien reemplaza el archivo que ya estaba; antes lo borraba al empezar y, si la transferencia fallaba, no quedaba ninguno. El aviso de `Too many errors` sugiere RTS/CTS, que es lo que falta cuando se pierden bloques. zemu: `NOFLOW=1` hace que la pseudoterminal no mire RTS, y al final dice cuántos bytes se perdieron por desborde de la SIO.
 - **build.sh (6-dic-2026):** los programas de `apps/cpmc` que van en H: se toman de `apps/zos/apps/hflash`, armados con `apps/cpmc-zos.patch`. `build.sh` los tomaba de `$ZR/apps/cpmc`, cuyos `.COM` no traen el parche: una flash armada así (la primera 0.8.4) tenía GREP, WC, MORE y los filtros sin la entrada redirigida ni el camino rápido de ZOS, y 25 programas distintos de los probados en la placa. Ahora `build.sh` da la misma H: que la flash.
 - **0.8.4 (6-dic-2026): los que duermen por tiempo ya no se despiertan 120 veces por segundo.** La BDOS 141 (delay) y `SLEEP` dormían en el canal del tic, y el tic los despertaba a todos en cada tic para que miraran si ya era la hora: un programa que duerme a ratos costaba un cambio de proceso por tic. Ahora el núcleo guarda el plazo más cercano (`TNEXT`) y el tic despierta solo cuando llega; XFER, que mira la consola en cada tic, sigue igual. Además CLOCK (`asm/clock.z80`): en ZOS no dormía (solo en MP/M; ahora reconoce ZOS por la firma de FFDC y duerme también), duerme 1/2 s entre vistazos al reloj, redibuja solo los dígitos que cambian, junta lo que escribe y lo manda de una vez con la BDOS 9 (antes, un carácter por llamada a la BDOS 6), escribe la fecha solo cuando cambia el día, y abajo dice `OPIFEX 2026`. En zemu, con CLOCK en primer plano (5 minutos): la CPU ocupada pasa de 98 % a 10,5 % (sin nada corriendo, 3,5 %); lo que queda es sobre todo la salida por la consola, carácter por carácter en el núcleo (la pantalla de la consola virtual y la interrupción de la SIO). La regresión da lo mismo que la 0.8.3; tres SPIN8 de 3, 6 y 9 s terminan igual que antes.
@@ -114,7 +119,7 @@ A>PS
 | `BAUD [A\|B velocidad]` | velocidades de las SIO: 230400, 115200, 9600, 4800, 2400, 1200, 600, 300 (las de 9600 o menos, con el reloj del CTC: puente en CLK0_OUT). Se guardan en la NVRAM, igual que en ZLoader |
 | `SYNC` | lo pendiente a la SD |
 | `DATE [AAAA-MM-DD HH:MM:SS]` | fecha y hora (local) |
-| `TIME orden` | cuánto tarda |
+| `TIME orden` | cuánto tarda (la redirección es de la orden: `TIME WC < X`; desde la 1.0) |
 | `REBOOT` | escribe todo y arranca de nuevo |
 | `COPY` / `CP origen destino` | copia de a 6 KB (lecturas y escrituras de 16 registros). Destino: `B:`, `B:NOMBRE.EXT` o un patrón (`COPY *.BAS B:*.BAK`). No copia un archivo sobre sí mismo; si el disco se llena, no deja el destino a medias |
 | `CHKDSK [d:]` | archivos, entradas del directorio, KB usados y libres; avisa de punteros fuera del disco y de bloques que usan dos archivos |
@@ -555,6 +560,8 @@ Sin tarjeta en la ranura 2, ZLoader dice `SDCard2 YES` (el bit de presencia se l
 
 ## Pendiente
 
+- Las pruebas a mano de TORTURA y PRUEBA8 que faltan en la placa (ver la 1.0) y la ZEPHYRUS.
+- El aviso `SD1 removed, n block(s) not written` no salió una vez en la placa sacando la tarjeta a media copia (sí `disk error on SD1`); sale en zemu. Con la 0.8.3 lo que quedaba sin escribir era solo el archivo a medias.
 - Una tarjeta que acepta las escrituras y no las guarda no se nota hasta que lo escrito sale de la caché. Se podría verificar escribiendo y releyendo un sector de prueba (`CHKDSK d: /V`, o al montar).
 - Una tarjeta que deja de responder con el contacto puesto retiene sus bloques sucios en la caché hasta que vuelve o se saca; si llenan la caché, las otras unidades dan error de escritura mientras tanto.
 
