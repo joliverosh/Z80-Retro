@@ -1,8 +1,8 @@
 diff --git a/apps/cpmc/cpm.c b/apps/cpmc/cpm.c
-index 64d168c..8e3faca 100644
+index 0723d97..8b06085 100644
 --- a/apps/cpmc/cpm.c
 +++ b/apps/cpmc/cpm.c
-@@ -73,7 +73,7 @@ static void putchs(char c)          /* sin decidir, o por el BDOS */
+@@ -86,7 +86,7 @@ static void putchs(char c)          /* sin decidir, o por el BDOS */
  {
      if (!omode) {
          omode = 2;
@@ -11,16 +11,16 @@ index 64d168c..8e3faca 100644
      }
      if ((uint8_t)c >= 0xFE) bdos(2, (uint8_t)c);
      else bdos(6, (uint8_t)c);
-@@ -168,7 +168,7 @@ uint8_t ismpm(void)
+@@ -203,7 +203,7 @@ uint8_t ismpm(void)
      return mpm;
  }
  
 -void delay(uint16_t t) { if (ismpm()) bdos(141, t); }
 +void delay(uint16_t t) { if (ismpm() || iszos()) bdos(141, t); }
+ #endif
  
- static char up(char c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
- 
-@@ -207,7 +207,7 @@ uint8_t freadn(FCB *f, uint8_t *buf, uint8_t n)
+ #if PALL || PARTE == 3
+@@ -245,7 +245,7 @@ uint8_t freadn(FCB *f, uint8_t *buf, uint8_t n)
  {
      uint16_t r;
      uint8_t i;
@@ -29,7 +29,7 @@ index 64d168c..8e3faca 100644
          for (i = 0; i < n; i++, buf += 128) if (fread(f, buf)) break;
          return i;
      }
-@@ -225,7 +225,7 @@ uint8_t fwriten(FCB *f, uint8_t *buf, uint8_t n)
+@@ -265,7 +265,7 @@ uint8_t fwriten(FCB *f, uint8_t *buf, uint8_t n)
  {
      uint8_t r;
      if (!n) return 0;
@@ -38,9 +38,9 @@ index 64d168c..8e3faca 100644
          for (; n; n--, buf += 128) if (fwrite(f, buf)) return 1;
          return 0;
      }
-@@ -280,6 +280,16 @@ uint16_t ticks(void) { zios(31, 0, 0, 0); return zhl; }
- uint8_t tps(void) { return zios(31, 0, 0, 0); }
+@@ -331,6 +331,33 @@ uint8_t tps(void) { return zios(31, 0, 0, 0); }
  
+ #if PALL || PARTE == 6
  uint16_t sysdat(void) { return bdos(154, 0); }
 +/* ZOS: 1 si el sistema es ZOS (firma "ZOS" en FFDC y la BDOS en FC06) */
 +uint8_t iszos(void)
@@ -50,16 +50,33 @@ index 64d168c..8e3faca 100644
 +}
 +/* ZOS: bit0 la salida va a un archivo, bit1 la entrada viene de uno (0 en CP/M y MP/M) */
 +uint8_t zredir(void) { return iszos() ? bdos(0xE2, 0) & 3 : 0; }
-+/* la entrada redirigida en ZOS (prog < archivo, a | b): un caracter, 0x1A al final */
-+int sgetc(void) { return bdos(1, 0) & 0xFF; }
++/* la entrada redirigida en ZOS (prog < archivo, a | b): un caracter, 0x1A al final.
++   Desde ZOS 1.0.1 se pide de a 128 con la llamada F1h (de a uno con la BDOS 1
++   WC < archivo tardaba 4 veces lo que WC archivo); antes, o si F1h dice que la
++   entrada no esta redirigida (FFFFh), la BDOS 1 */
++static uint8_t sbuf[128];
++static uint8_t sn, si, sf1 = 1;
++int sgetc(void)
++{
++    uint16_t r;
++    if (si < sn) return sbuf[si++];
++    if (sf1) {
++        bdos(26, (uint16_t)sbuf);
++        r = bdos(0xF1, 0);
++        if (r == 0) return 0x1A;
++        if (r != 0xFFFF) { sn = (uint8_t)r; si = 1; return sbuf[0]; }
++        sf1 = 0;
++    }
++    return bdos(1, 0) & 0xFF;
++}
  uint16_t datapg(void) { return *(uint16_t *)(sysdat() + 252); }
  uint8_t mycons(void) { return bdos(153, 0) & 0xFF; }
  void gettod(TOD *t) { bdos(155, (uint16_t)t); }
 diff --git a/apps/cpmc/cpm.h b/apps/cpmc/cpm.h
-index 88f42c8..88c6135 100644
+index 5e55773..cdbab25 100644
 --- a/apps/cpmc/cpm.h
 +++ b/apps/cpmc/cpm.h
-@@ -34,6 +34,9 @@ uint8_t tps(void);               /* tics por segundo */
+@@ -38,6 +38,9 @@ uint8_t tps(void);               /* tics por segundo */
  #define ESC "\x1b"
  /* MP/M */
  uint16_t sysdat(void);           /* BDOS 154 */
@@ -70,10 +87,10 @@ index 88f42c8..88c6135 100644
  uint8_t mycons(void);            /* BDOS 153: consola del proceso (0-4) */
  typedef struct { uint16_t day; uint8_t h, m, s; } TOD;   /* h m s en BCD */
 diff --git a/apps/cpmc/filtro.c b/apps/cpmc/filtro.c
-index 7159977..f732d64 100644
+index 0393ace..5f36b45 100644
 --- a/apps/cpmc/filtro.c
 +++ b/apps/cpmc/filtro.c
-@@ -38,7 +38,7 @@ static int conchar(void)              /* la consola, por lineas (BDOS 10) */
+@@ -49,7 +49,7 @@ static int conchar(void)              /* la consola, por lineas (BDOS 10) */
      if (!cvalid) {
          cline[0] = 127; cline[1] = 0;
          bdos(10, (uint16_t)cline);
@@ -83,7 +100,7 @@ index 7159977..f732d64 100644
          if (clen && cline[2] == 0x1A) { coneof = 1; return -1; }
      }
 diff --git a/apps/cpmc/grep.c b/apps/cpmc/grep.c
-index f4b07a5..20cc205 100644
+index f6c9e9c..7174ad6 100644
 --- a/apps/cpmc/grep.c
 +++ b/apps/cpmc/grep.c
 @@ -106,7 +106,8 @@ void main(void)
@@ -94,8 +111,8 @@ index f4b07a5..20cc205 100644
 +    uint8_t sin = 0;
 +    if (!pat || (!*p && !(zredir() & 2))) {
          pstr("Usage: GREP [-N] [-V] [-C] [-L] pattern|? file...\n"
-              "  -N line numbers, -V lines that do not match, -C count, -L file names\n"
-              "  pattern: . any char, x* x+ x? repeat, ^ start, $ end, [a-z] [^...] classes,\n"
+              "  -N line numbers, -V lines that do not match, -C count, -L file names\n");
+         pstr("  pattern: . any char, x* x+ x? repeat, ^ start, $ end, [a-z] [^...] classes,\n"
 @@ -128,14 +129,18 @@ void main(void)
          if (!n) pf("%s: not found\n", a);
          q += n; nn += n;
@@ -155,6 +172,7 @@ index bae6bcc..d78be3b 100644
          uint8_t n = glob(a, nm, 64), i;
          if (!n) { pf("%s: not found\n", a); continue; }
 diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
+index 4e342b1..3e4e3ca 100644
 --- a/apps/cpmc/more.c
 +++ b/apps/cpmc/more.c
 @@ -1,5 +1,7 @@
@@ -166,7 +184,7 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
  #include "cpm.h"
  static NAME12 nm[32];
  static RD r;
-@@ -19,6 +21,21 @@
+@@ -19,6 +21,21 @@ static uint8_t nl(void) { pstr("\r\n"); return ++row >= page ? ask() : 0; }
  void main(void)
  {
      char *p = args(), *a, s[16];
@@ -188,9 +206,11 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
      if (!*p) { pstr("Usage: MORE file...\n"); return; }
      while ((a = nextarg(&p))) {
          uint8_t n = glob(a, nm, 32), i;
+diff --git a/apps/cpmc/semilla/tail.c b/apps/cpmc/semilla/tail.c
+index e274947..dc7a3e4 100644
 --- a/apps/cpmc/semilla/tail.c
 +++ b/apps/cpmc/semilla/tail.c
-@@ -7,7 +7,8 @@
+@@ -9,7 +9,8 @@
  #include <string.h>
  #include <stdlib.h>
  
@@ -200,7 +220,7 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
  
  int linea(char *b, int max)
  {
-@@ -26,18 +27,28 @@
+@@ -28,18 +29,28 @@ int linea(char *b, int max)
  int main(void)
  {
      char op[64], b[512];
@@ -235,9 +255,11 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
 +    }
      return 0;
  }
+diff --git a/apps/cpmc/semilla/tac.c b/apps/cpmc/semilla/tac.c
+index c598466..258b1ce 100644
 --- a/apps/cpmc/semilla/tac.c
 +++ b/apps/cpmc/semilla/tac.c
-@@ -28,7 +28,10 @@
+@@ -30,7 +30,10 @@ int main(void)
      int total, i, len;
      total = 0;
      while ((len = linea(b, 512)) != -1) {
@@ -249,9 +271,11 @@ diff --git a/apps/cpmc/more.c b/apps/cpmc/more.c
          strcpy(lineas[total], b);
          total++;
      }
+diff --git a/apps/cpmc/semilla/sort.c b/apps/cpmc/semilla/sort.c
+index 221f170..6b2d52b 100644
 --- a/apps/cpmc/semilla/sort.c
 +++ b/apps/cpmc/semilla/sort.c
-@@ -44,7 +44,10 @@
+@@ -46,7 +46,10 @@ int main(void)
      uniq = strcmp(op, "-u") == 0 || strcmp(op, "-ru") == 0;
      nlin = 0;
      while ((n = linea(b, 512)) != -1) {

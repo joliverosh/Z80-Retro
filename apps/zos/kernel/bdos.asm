@@ -105,6 +105,7 @@ nat_tab:
         dw n_settime, n_mount, n_drvinfo, n_dfree, n_sleep, n_yield, n_getpid, n_cstat
         dw n_redir, n_unredir, n_stdio, n_ramdisk, n_rawread, n_rawwrite, n_setbaud, n_nvread
         dw n_reboot, n_format, n_conlf, n_chain, n_rsxq, n_xsub, n_xline, n_lstec, n_promptw
+        dw n_sread
 NNAT    equ ($-nat_tab)/2
 
 b_none: ld hl,0
@@ -2400,6 +2401,10 @@ n_getpid:
         ld ix,(CURP)
         ld l,(ix+P_PID)
         ld h,(ix+P_PPID)
+        ret
+
+; F1h sread: hasta 128 bytes de la entrada redirigida al DMA (ver x_sread)
+n_sread: FAR2 x_sread
         ret
 
 ; 92h stdio: L bit0 = la salida va a un archivo, bit1 = la entrada viene de uno

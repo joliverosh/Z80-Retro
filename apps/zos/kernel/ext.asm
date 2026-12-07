@@ -1287,3 +1287,63 @@ x_slabel:
         ret
 .bad:   ld a,0FFh
         ret
+
+; ---------------------------------------------------------------------------
+; F1h sread: lo que queda del registro de la entrada redirigida (prog < archivo,
+; a | b), hasta 128 bytes, al DMA, de una sola llamada (la BDOS 1 da uno por
+; llamada: WC < archivo tardaba 4 veces lo que WC archivo). HL = cuantos; 0 al
+; final (el 1Ah no se pasa); FFFFh si la entrada no esta redirigida.
+x_sread:
+        ld ix,(CURP)
+        bit RF_IN,(ix+P_RDF)
+        ld hl,0FFFFh
+        ret z
+        bit RF_EOF,(ix+P_RDF)
+        ld hl,0
+        ret nz
+        ld a,(ix+P_RDIC)
+        cp 128
+        jr c,.have
+        CALL0 rd_getc           ; lee el registro siguiente (y da su primer byte)
+        cp 1Ah
+        ld hl,0
+        ret z
+        ld ix,(CURP)
+        dec (ix+P_RDIC)         ; ese byte va con los demas
+.have:  ld e,(ix+P_RDIC)
+        ld d,0
+        push de
+        CALL0 rd_base           ; el registro esta en la ventana 2
+        pop de
+        add hl,de
+        ld de,RO_IBUF
+        add hl,de
+        ld ix,(CURP)
+        ld a,128
+        sub (ix+P_RDIC)
+        ld c,a
+        ld b,0
+        ld de,RECBUF            ; a la ventana 1 (el DMA tambien usa la 2)
+        ldir
+        ld (ix+P_RDIC),128      ; el registro queda leido
+        ld hl,RECBUF            ; hasta el 1Ah, si lo hay
+        ld b,a
+        ld c,0
+.s:     ld a,(hl)
+        cp 1Ah
+        jr z,.eof
+        inc hl
+        inc c
+        djnz .s
+        jr .out
+.eof:   set RF_EOF,(ix+P_RDF)
+.out:   ld b,0
+        ld a,c
+        or a
+        ld hl,0
+        ret z
+        push bc
+        ld hl,RECBUF
+        CALL0 to_dma
+        pop hl
+        ret

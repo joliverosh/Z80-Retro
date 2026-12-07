@@ -1,9 +1,10 @@
-# ZOS 1.0 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0.1 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
+- **1.0.1 (6-dic-2026): la entrada redirigida, de a 128 bytes.** En la placa, `WC A:CRON.LOG` (50 KB) tardaba 3,8 s y `WC < A:CRON.LOG` 16,3 s: GREP, WC y MORE leen la entrada redirigida con `sgetc` (`apps/cpmc/cpm.c`), que pedía cada carácter con la BDOS 1. La llamada nueva **F1h** (sread) da de una vez lo que queda del registro de la entrada (hasta 128 bytes) en el DMA; `sgetc` la usa y, si no está (ZOS anterior) o la entrada no está redirigida, sigue con la BDOS 1. En zemu, `WC < LOG.TXT` (152 KB, con la caché ya llena): de 49,6 s a 15,9 s (`WC LOG.TXT`, 10,9 s); GREP, de 101 a 67 s. La salida de WC, GREP y MORE (con tuberías, `<` y paginando) es la misma que con la 1.0. Los filtros de Semilla (SORT, SED, AWK…) leen por líneas con la BDOS 10 y no cambian. `apps/cpmc-zos.patch` rehecho (la parte de `delay` ya no se aplicaba).
 - **1.0 (6-dic-2026).** La versión que se usa todos los días en la Z80 CPU Rev 2.2. Sobre la 0.8.4, solo `TIME` con redirección: `TIME WC < ARCHIVO` corría WC sin la entrada (la redirección se la quedaba TIME) y `TIME DIR > X` mandaba también el tiempo al archivo. Ahora la redirección es de la orden y el tiempo sale en la consola; con una tubería (`TIME TYPE X | WC`) se mide la primera etapa. La firma (FFDF, la llamada 84h, el número de serie) pasa a 10h.
 
   Lo que la 1.0 trae, en resumen: multitarea con hasta 512 KB y más con RAM de expansión, cuatro consolas virtuales en la SIO A y un shell en la SIO B; la BDOS de CP/M 2.2 entera y casi toda la de CP/M 3 (modo de consola, edición de línea, errores, claves, overlays, la BIOS de 33 entradas); redirección y tuberías; `.SUB`, XSUB, SETDEF; la flash como disco H: y la caché de disco con escritura diferida; arranque desde la flash, desde la SD (BOS 5) o desde `A:ZOS.SYS`; XFER por XMODEM y YMODEM; CRON y AT en el disco 152. Con una tarjeta que falla o que se saca a media escritura avisa y no pierde en silencio lo ya escrito (0.8.2–0.8.3). Ctrl-C para a cualquier programa que no apague las interrupciones ni pise FC00–FFFF.
@@ -445,6 +446,7 @@ Van desde D0h para no chocar con las de MP/M (80h–A4h): SHOW.PRL usa la 152 y 
 | EDh | xsub | E = 1: el shell que llama tiene XSUB en su consola; 0: ya no. Mientras tanto, `wait` vuelve con L = FF, H = FCh cuando un programa de la consola pide una línea |
 | EEh | xline | DE = la línea para ese programa (terminada en 0, hasta 127 caracteres), o 0 si no hay más → HL = 0, o FFFF si nadie la pedía |
 | F0h | promptw | E = 1: el shell va a leer la orden, con el indicador en la pantalla; si mientras tanto otro proceso escribe en la consola, primero se pasa de línea y la BDOS 6 del shell da una tecla 0 (para volver a mostrar el indicador). E = 2: solo pregunta. E = 0: ya no. L ≠ 0 si alguien escribió desde la llamada anterior |
+| F1h | sread | lo que queda del registro de la entrada redirigida (hasta 128 bytes) al DMA; HL = cuántos, 0 al final (el 1Ah no se pasa), FFFFh si la entrada no está redirigida (desde la 1.0.1) |
 | EFh | lstec | E = FF cambia el eco de la consola a la impresora (^P); otro valor solo pregunta → L = 1 si está prendido |
 
 ## Construir y probar
