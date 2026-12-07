@@ -1,0 +1,7 @@
+; LARGA10.SUB - la prueba larga de la 1.0.1. Deja CRON con la tabla CRON10
+; en segundo plano; todo va a CRON10.LOG. Ver PRUEBA8.MD, seccion 6.
+VER
+MEM
+DF A:
+CRON CRON10 -L CRON10.LOG
+PS

@@ -1,0 +1,15 @@
+# CRON10: la prueba larga de la 1.0.1 (LARGA10.SUB). Todo va a CRON10.LOG.
+# DF cada 5 min, PRIMOS cada 15, FSTEST cada 10 (crea, lee y borra A:TEST.DAT,
+# 37,5 KB); dos veces por hora copia P8.TXT con PIP y con > y las compara
+# (CMP y WC <, la llamada F1h); cada hora SHA256 de P8.TXT y WC del log;
+# cada 6 horas CHKDIR A:.
+*/5 * * * * DF A:
+*/15 * * * * PRIMOS
+2-59/10 * * * * FSTEST
+7,37 * * * * PIP A:L10A.TMP=A:P8.TXT
+7,37 * * * * CAT A:P8.TXT > A:L10B.TMP
+8,38 * * * * CMP A:L10A.TMP A:L10B.TMP
+8,38 * * * * WC < A:L10B.TMP
+3 * * * * SHA256 A:P8.TXT
+53 * * * * WC A:CRON10.LOG
+0 */6 * * * CHKDIR A:

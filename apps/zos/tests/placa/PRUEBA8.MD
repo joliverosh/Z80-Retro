@@ -90,3 +90,50 @@ Bien: CRON sigue en PS, CRON.LOG tiene las entradas hasta ahora (sin `not found`
 - La segunda tarjeta SD: `MOUNT J: 1 1` (disco 1 de la tarjeta 2), `DIR J:`, `COPY P8.TXT J:`, `CHKDSK J:`.
 - La ZEPHYRUS: el arranque y PRUEBA8.
 - ZOS grabado en la flash (`zos-0.8.bin` con la T48) con `ZOS.SYS` en A:.
+
+## 6. LARGA10 (la prueba larga de la 1.0.1)
+
+Hacen falta en A: `CRON10`, `LARGA10.SUB`, `P8.TXT` y `FSTEST.COM`. CRON, DF y CHKDIR están en
+el disco 152: con ZOS arrancado desde la flash, antes `MOUNT I: 152` y `SETDEF H:,I:,*`; con
+BOS 5, el 152 ya es H:. El log va a `CRON10.LOG`, aparte del `CRON.LOG` de la prueba de la 0.8.
+
+```
+LARGA10
+```
+
+Lo que hace CRON con la tabla `CRON10`:
+
+| Cuándo | Orden | Qué prueba |
+|---|---|---|
+| cada 5 min | `DF A:` | el espacio de A: |
+| cada 15 min | `PRIMOS` | cálculo, 6–7 s |
+| min 2, 12, 22… | `FSTEST` | crear, escribir, leer, aleatorio y borrar `A:TEST.DAT` (37,5 KB): la caché con escritura diferida |
+| min 7 y 37 | `PIP` y `CAT … >` de `P8.TXT` | dos copias, por la BDOS y por la redirección |
+| min 8 y 38 | `CMP` y `WC <` | las dos copias iguales; la entrada redirigida (F1h) |
+| min 3 | `SHA256 A:P8.TXT` | lectura; el resultado tiene que ser siempre el mismo |
+| min 53 | `WC A:CRON10.LOG` | leer un archivo que crece |
+| cada 6 h | `CHKDIR A:` | el directorio entero |
+
+Al volver (por día, desde que arrancó):
+
+```
+TAIL CRON10.LOG
+GREP -C 78498 CRON10.LOG          96 por día (PRIMOS)
+GREP -C DELETE.00 CRON10.LOG      144 por día (FSTEST completo)
+GREP -C IDENTICAL CRON10.LOG      48 por día
+GREP -C 200.*920 CRON10.LOG      48 por día (WC <)
+GREP -C NO.PROBLEMS CRON10.LOG    4 por día (CHKDIR)
+GREP -C BAD CRON10.LOG            0
+GREP -C ERR CRON10.LOG            0
+GREP -C NOT.FOUND CRON10.LOG      0
+GREP -C MEMORY CRON10.LOG         0
+GREP -C DIFFER CRON10.LOG         0
+PS
+MEM
+CHKDSK A:
+```
+
+Bien: los conteos como arriba (puede faltar uno en la hora en que se arrancó), CRON sigue en
+PS, MEM vuelve a lo del principio y CHKDSK no da errores. En zemu, 42 minutos emulados dan
+todo bien (DF, 3 PRIMOS, 4 FSTEST, CMP `Files are identical (1024 bytes)`, WC `40 200 920`,
+CHKDIR `No problems found`).

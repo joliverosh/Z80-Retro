@@ -558,7 +558,7 @@ Sin tarjeta en la ranura 2, ZLoader dice `SDCard2 YES` (el bit de presencia se l
 
 **La segunda tarjeta (29-nov-2026, en la placa):** `SD1: SDHC` al arrancar; `MOUNT J: 1 1` y DIR, CHKDSK sin errores; `MOUNT K: 154 1`, COPY a K: y CMP idénticos. El disco 154 de esa tarjeta nunca se había formateado y su directorio tenía basura (CHKDSK: 62 entradas, `473 block pointers out of range`; DIR no las muestra): ZOS no usó esos bloques (las copias salieron idénticas) y después de `FORMAT K:` CHKDSK da `No errors`.
 
-**Pruebas para la 1.0** (`tests/placa/`, con `PRUEBA8.MD`): `PRUEBA8.SUB` corre sola en la placa todo lo de la 0.8 sobre G: en RAM (sistema de archivos, MBASIC, tuberías, la BIOS de CP/M 3, overlays, solo lectura, claves, fechas, cuatro PRIMOS, XSUB); `LARGA8.SUB` deja CRON con `CRONTAB8` para la prueba de uno o dos días; y la lista de lo que se prueba a mano, TORTURA y lo que nunca se probó en la placa. En zemu, `PRUEBA8` da lo que dice `PRUEBA8.MD`.
+**Pruebas para la 1.0** (`tests/placa/`, con `PRUEBA8.MD`): `PRUEBA8.SUB` corre sola en la placa todo lo de la 0.8 sobre G: en RAM (sistema de archivos, MBASIC, tuberías, la BIOS de CP/M 3, overlays, solo lectura, claves, fechas, cuatro PRIMOS, XSUB); `LARGA8.SUB` deja CRON con `CRONTAB8` para la prueba de uno o dos días, y `LARGA10.SUB` con `CRON10` la de la 1.0.1 (FSTEST, copias comparadas con CMP, `WC <`, SHA256 y CHKDIR, a `CRON10.LOG`); y la lista de lo que se prueba a mano, TORTURA y lo que nunca se probó en la placa. En zemu, `PRUEBA8` da lo que dice `PRUEBA8.MD`.
 
 ## Pendiente
 
