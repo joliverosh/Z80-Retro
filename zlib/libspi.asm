@@ -17,6 +17,19 @@ SPI_SBI   MACRO
     RL     L                  ; ...and from C to LSB of L
     ENDM
 
+; SPI_SBF: como SPI_SBI pero sin el LD A,H (4 ciclos menos por bit: 45 en
+; vez de 49). Pide A con el bit 0 en 1 al entrar; despues de IN y RRA, el bit
+; 0 de A es el bit 1 del puerto 64h (SDA), que con el I2C quieto esta en 1, asi
+; que A sirve tal cual para el bit siguiente (MOSI = 1). Solo se usa si SDA
+; esta alto al empezar (SPI_BRD lo mira).
+SPI_SBF   MACRO
+    OUT    (SPIPORT_L),A
+    OUT    (SPIPORT_H),A
+    IN     A,(SPIIN)
+    RRA
+    RL     L
+    ENDM
+
 ; A contains SPICMD on entry
 ; SPI_SBO
 ; Send the MSBit of D to the slave, leaving D shifted by one position.
@@ -270,6 +283,9 @@ SPI_RBF:  ; L holds the byte we're receiving - HL NOT SAVED
 SPI_BRD:  PUSH     HL
 
           LD       H,1        ; Bit value to send. L holds the received byte.
+          IN       A,(SPIIN)  ; SDA alto (I2C quieto): el camino rapido
+          AND      2
+          JR       NZ,_brf
 _brn:     SPI_SBI
           SPI_SBI
           SPI_SBI
@@ -300,6 +316,42 @@ _brn:     SPI_SBI
 
           DJNZ       _brn
 
+
+          POP      HL
+          RET
+
+; El mismo bucle con SPI_SBF (45 ciclos por bit; ver la macro)
+_brf:     LD         A,H
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+
+          LD         A,L
+          LD         (DE),A
+          INC        DE
+          LD         A,H
+
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+          SPI_SBF
+
+          LD         A,L
+          LD         (DE),A
+          INC        DE
+
+          DJNZ       _brf
 
           POP      HL
           RET

@@ -528,7 +528,24 @@ endif
 
         LD     DE,(DMA_ADDR) ; Where to put the data
         LD     BC,APPSZ      ; Number of bytes to copy
-        LDIR                 ; Copy the data
+_cpol:                       ; LDI de a 16: 16,5 ciclos por byte en vez de 21
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        JP     PE,_cpol
         RET
 
 if IS_DEBUG
@@ -562,7 +579,24 @@ endif
         LD     DE,(DMA_ADDR) ; Where to get the data
         EX     DE,HL         ; Change direction
         LD     BC,APPSZ      ; Number of bytes to copy
-        LDIR                 ; Copy the data
+_cpil:                       ; LDI de a 16 (como en cpout)
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
+        JP     PE,_cpil
         RET
 
 if IS_DEBUG
