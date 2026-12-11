@@ -6,7 +6,7 @@ import pcb_def.asm
 ; Discos en memoria, vistos como unidades logicas de ZIOS:
 ;   - Disco en RAM (tarjeta 2 en el mapa de unidades): paginas de RAM libres,
 ;     las mas altas. Se conserva al pulsar reset (no al apagar). Por omision
-;     12 paginas (192 KB); el byte NV_RDSK de la NVRAM cambia el tamano
+;     11 paginas (176 KB); el byte NV_RDSK de la NVRAM cambia el tamano
 ;     (FFh = sin disco en RAM).
 ;   - Disco en flash (tarjeta 3): solo lectura, en las paginas de flash 03-1F
 ;     (hasta 464 KB). Se graba con el programador junto con ZLoader. Lleva una
@@ -22,11 +22,12 @@ import pcb_def.asm
           public MD_INI,MD_INF,MD_REC,MD_SEC
 
           extrn  P_RES,P_FREEN,_pages
-          extrn  NVRAM
+          extrn  NVRAM,CPAGE
 
 MD_RAM    EQU    2          ; Tarjeta "2" en el mapa de unidades
 MD_FSH    EQU    3          ; Tarjeta "3"
-RD_DEF    EQU    12         ; Paginas por omision del disco en RAM
+RD_DEF    EQU    11         ; Paginas por omision del disco en RAM (eran 12: una
+                            ; es ahora la cache de la SD, ver sdblk.asm)
 RD_FREE   EQU    8          ; Paginas que siempre quedan para las aplicaciones
 FD_PG0    EQU    3          ; Primera pagina de flash del disco
 FD_MAX    EQU    29         ; Paginas 03-1F
@@ -63,6 +64,21 @@ _fdok:    LD     (FD_PGS),A
           INC    HL
           LD     (HL),0
 _nofd:
+          ; ---- La cache de la SD (sdblk.asm): la pagina libre mas alta,
+          ; antes que el disco en RAM
+          LD     C,0FFh
+_cpsc:    LD     A,C
+          CALL   _isfree
+          JR     Z,_cpgot
+          DEC    C
+          LD     A,C
+          CP     RAM_PG_0
+          JR     NC,_cpsc
+          JR     _nocp             ; (no pasa: siempre hay paginas libres)
+_cpgot:   LD     A,C
+          CALL   P_RES
+          LD     (CPAGE),A
+_nocp:
           ; ---- Disco en RAM
           LD     A,(NVRAM+NV_RDSK)
           CP     0FFh

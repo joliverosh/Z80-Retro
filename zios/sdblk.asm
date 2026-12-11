@@ -15,13 +15,13 @@ IS_TRACE EQU 0
       extrn  MD_CARD,MD_REC
 
       public SD_BKRD,SD_BKWR,SD_PRG,SD_STAT,SD_CINV,ENDBLK
-      public CACHE
+      public CACHE,CPAGE
 
       ; --------------- DEBUG SYMBOLS --------------
 if IS_DEBUG || IS_TRACE
       extrn  PRINT,PRINT_LN,NL,RESINP
       extrn  WRITE_D,WRITE_8,WRITE_16,INHEX,INHEX_2,INHEX_4
-      public META,LRU,DIRTY
+      public META,STAMP,DIRTY
 endif
 
       CSEG
@@ -280,13 +280,17 @@ _clrdrt:  LD      (HL),0
           DJNZ    _clrdrt
 
           ; Clear entire cache area to zero so there's no data laying around
-          LD      HL,CACHE
-          LD      DE,CACHE+1
+          LD      A,(CPAGE)
+          OR      A
+          JR      Z,_noclr      ; (todavia sin pagina: nada que borrar)
+          OUT     (PG_PORT0+2),A
+          LD      HL,CBASE
+          LD      DE,CBASE+1
           XOR     A
           LD      (HL),A
           LD      BC,SECTSZ * NUMSECT - 1   ; Antes N: escribia un byte de mas
           LDIR
-          POP     BC
+_noclr:   POP     BC
 _prgret:  LD      A,C
           OR      A
           RET
@@ -418,7 +422,9 @@ endif
 ; INPUTS: BC    - Address of data
 ;         HL    - Points to the meta data block (SDCard number then 4 byte sector address)
 ; Registers NOT preserved
-PURGE:   LD     A,(HL)    ; SDCard number
+PURGE:   LD     A,(CPAGE)  ; los datos estan en la pagina de la cache (banco 2)
+         OUT    (PG_PORT0+2),A
+         LD     A,(HL)    ; SDCard number
          CALL   SD_SEL    ; And select it...
 
          INC    HL
@@ -486,47 +492,18 @@ endif
 ; space 128 byte buffer. The buffer must have been set via a call to
 ; the A_DSKDM services API.
 cpout:  LD     BC,(SLOTADD)
-
-if IS_DEBUG
-        ; ------------- DEBUG --------------
-        LD     HL,_m3
-        CALL   PRINT
-        LD     A,(DMA_PAGE)
-        CALL   WRITE_8
-        LD     A,':'
-        RST    08h
-        LD     HL,(DMA_ADDR)
-        CALL   WRITE_16
-        LD     A,' '
-        RST    08h
-        LD     H,B
-        LD     L,C
-        CALL   WRITE_16
-        ; ------------- DEBUG --------------
-endif
-
-        BANK   1,(DMA_PAGE)  ; Get the buffer page into bank 1
-        BANK   2,(DMA_PG2)   ; y la siguiente en el banco 2 por si el buffer
-                             ; cruza un limite de 16K
         LD     A,(SCT_OFF)   ; Add blk offset to base in BC
-        CALL   calcoff       ; HL points to the start of the 128 bytes wanted
-
-if IS_DEBUG
-        ; ------------- DEBUG --------------
-        PUSH   AF
-        PUSH   HL
-        LD     A,'-'
-        RST    08h
-        LD     A,'>'
-        RST    08h
-        CALL   WRITE_16
-        CALL   NL
-        POP    HL
-        POP    AF
-        ; ------------- DEBUG --------------
-endif
-
+        CALL   calcoff       ; HL = el registro en la cache (banco 2)
+        LD     A,(CPAGE)
+        OUT    (PG_PORT0+2),A
+        BANK   1,(DMA_PAGE)  ; El buffer de la aplicacion en el banco 1
         LD     DE,(DMA_ADDR) ; Where to put the data
+        LD     A,E           ; Cabe en el banco 1? (DMA_ADDR + 127 <= 7FFF)
+        ADD    A,APPSZ-1
+        LD     A,D
+        ADC    A,0
+        CP     80h
+        JR     NC,_cpob
         LD     BC,APPSZ      ; Number of bytes to copy
 _cpol:                       ; LDI de a 16: 16,5 ciclos por byte en vez de 21
         LDI
@@ -547,37 +524,34 @@ _cpol:                       ; LDI de a 16: 16,5 ciclos por byte en vez de 21
         LDI
         JP     PE,_cpol
         RET
-
-if IS_DEBUG
-_m3     DEFB 'Copy Out: ',0
-endif
+_cpob:  LD     DE,CBNC       ; Cruza al banco 2, donde esta la cache: por CBNC
+        LD     BC,APPSZ
+        LDIR
+        BANK   2,(DMA_PG2)   ; y la pagina siguiente de la aplicacion
+        LD     HL,CBNC
+        LD     DE,(DMA_ADDR)
+        LD     BC,APPSZ
+        LDIR
+        RET
 
 ; ---- cpin
 ; Copy the data into the loaded, cached block from the application
 ; space 128 byte buffer. The buffer must have been set via a call to
 ; the A_DSKDM services API.
-cpin:   BANK   1,(DMA_PAGE)  ; Get the buffer page into bank 1
-        BANK   2,(DMA_PG2)   ; Siguiente pagina (buffer que cruza 16K)
-        LD     A,(SCT_OFF)   ; Add blk offset to base in BC
+cpin:   LD     A,(SCT_OFF)   ; Add blk offset to base in BC
         LD     BC,(SLOTADD)
-
-if IS_DEBUG
-        PUSH   AF
-        PUSH   HL
-        LD     HL,_m18
-        CALL   PRINT
-        LD     H,B
-        LD     L,C
-        CALL   WRITE_16
-        CALL   NL
-        POP    HL
-        POP    AF
-endif
-
-        CALL   calcoff       ; HL points to the start of the 128 bytes wanted
-
-        LD     DE,(DMA_ADDR) ; Where to get the data
-        EX     DE,HL         ; Change direction
+        CALL   calcoff       ; HL = el registro en la cache (banco 2)
+        EX     DE,HL         ; DE = destino
+        BANK   1,(DMA_PAGE)  ; El buffer de la aplicacion en el banco 1
+        LD     HL,(DMA_ADDR) ; Where to get the data
+        LD     A,L           ; Cabe en el banco 1?
+        ADD    A,APPSZ-1
+        LD     A,H
+        ADC    A,0
+        CP     80h
+        JR     NC,_cpib
+        LD     A,(CPAGE)
+        OUT    (PG_PORT0+2),A
         LD     BC,APPSZ      ; Number of bytes to copy
 _cpil:                       ; LDI de a 16 (como en cpout)
         LDI
@@ -598,10 +572,18 @@ _cpil:                       ; LDI de a 16 (como en cpout)
         LDI
         JP     PE,_cpil
         RET
-
-if IS_DEBUG
-_m18    DEFB   'Start of SDCard buffer: ',0
-endif
+_cpib:  PUSH   DE            ; Cruza al banco 2: primero a CBNC
+        BANK   2,(DMA_PG2)
+        LD     DE,CBNC
+        LD     BC,APPSZ
+        LDIR
+        LD     A,(CPAGE)
+        OUT    (PG_PORT0+2),A
+        POP    DE
+        LD     HL,CBNC
+        LD     BC,APPSZ
+        LDIR
+        RET
 
 ; ----- prep -----
 ; Split out the data in HLDE into the information needed by this call and
@@ -644,9 +626,14 @@ prep:     LD     A,B
 ;           A    - The SDCard number (0 or 1)
 ; OUTPUTS:  BC   - Address of the loaded block (also SLOTADD)
 ; Devuelve A = 0 y Z si el bloque esta listo; A = 1 y NZ si hubo error.
-primebuf:  CALL    getslot         ; BC receiving buffer address
+primebuf:  LD      A,(CPAGE)       ; Sin la pagina de la cache (antes de
+           OR      A               ; MD_INI): error
+           JR      Z,_pberr
+           CALL    getslot         ; BC receiving buffer address
            JR      C,_pberr        ; No se pudo liberar un hueco de la cache
            LD      (SLOTADD),BC    ; The cached block address
+           LD      A,(CPAGE)       ; la pagina de la cache en el banco 2 (LD y
+           OUT     (PG_PORT0+2),A  ; OUT no cambian las banderas de getslot)
 
 if IS_DEBUG
            ; ----------------- DEBUG ----------------
@@ -827,38 +814,22 @@ _m5       DB    "Not found in cache",0
 endif
 
 ; ----- cycslt -----
-; Find the least recently used cache entry and reuse it. If the page is DIRTY
-; then purge data from memory to the SDCard before reuse.
-; INPUTS:   none
-; OUTPUTS:  C   - Slot number to use
-; A is NOT preserved
-;
+; La ranura que se va a reutilizar: la usada hace mas tiempo (sello STAMP mas
+; bajo). Si esta sucia se escribe antes; si eso falla, la limpia mas vieja.
+; OUTPUTS:  A, SLOT - ranura. Carry si no hay ninguna que se pueda usar
 cycslt:   PUSH  HL
           PUSH  DE
           PUSH  BC
-          LD    HL,LRU
-          XOR   A
-          LD    D,A        ; Max value so far seen
-          LD    E,A        ; Slot we're looking at
-          LD    C,A        ; Best slot so far
-          LD    B,NUMSECT  ; Number of slots to test
-_nxtlru:  LD    A,(HL)
-          CP    D          ; Is this value >= max so far?
-          JR    C,_wrs     ; Not as good as the one we already have
-          LD    C,E        ; Choosing this one
-          LD    D,A        ; And store the max value
-_wrs:     INC   HL         ; Next LRU entry
-          INC   E          ; To this slot number
-          DJNZ  _nxtlru    ; And compare with the next entry
-          LD    A,C        ; Return the slot to use in A
-          LD   (SLOT),A    ; Store for later
+          LD    C,0        ; todas
+          CALL  _oldest
+          LD    (SLOT),A
 
           ; Check to see whether this slot is DIRTY and purge if necessary.
           LD    HL,DIRTY
           CALL  ADD8T16
           LD    A,(HL)     ; Get the dirty flag
           OR    A
-          LD    A,C        ; Get the slot back into A
+          LD    A,(SLOT)   ; Get the slot back into A
           CALL  NZ,PURGONE
           JR    Z,_cyok
 
@@ -867,34 +838,9 @@ _wrs:     INC   HL         ; Next LRU entry
           ; estan sucias se devuelve error. Asi un error de escritura que no
           ; desaparece no deja a CP/M sin cache (antes no podia ni recargar
           ; el CCP).
-          XOR   A
-          LD    (CY_MAX),A
-          LD    C,0FFh        ; Ninguna todavia
-          LD    E,0           ; Pagina que se mira
-          LD    HL,LRU
-          LD    B,NUMSECT
-_cyfnx:   PUSH  HL
-          LD    HL,DIRTY
-          LD    A,E
-          CALL  ADD8T16
-          LD    A,(HL)
-          POP   HL
-          OR    A
-          JR    NZ,_cyfsk     ; Sucia: no sirve
-          LD    A,(CY_MAX)
-          LD    D,A
-          LD    A,(HL)
-          CP    D
-          JR    C,_cyfsk
-          LD    (CY_MAX),A
-          LD    C,E
-_cyfsk:   INC   HL
-          INC   E
-          DJNZ  _cyfnx
-          LD    A,C
-          INC   A             ; FF: no hay ninguna limpia
-          JR    Z,_cyerr
-          LD    A,C
+          LD    C,1        ; solo las limpias
+          CALL  _oldest
+          JR    C,_cyerr
           LD    (SLOT),A
 
 _cyok:    POP   BC
@@ -908,6 +854,52 @@ _cyerr:   POP   BC
           POP   DE
           POP   HL
           SCF               ; Carry: no hay pagina que se pueda reutilizar
+          RET
+
+; _oldest: C = 0 todas, 1 solo las limpias -> A = la ranura de sello mas bajo
+; (la usada hace mas tiempo). Carry si no hay ninguna. Cambia B, DE y HL
+_oldest:  LD    HL,STAMP
+          LD    DE,0FFFFh     ; el menor visto
+          LD    B,0           ; la ranura que se mira
+          LD    A,0FFh
+          LD    (CY_MAX),A    ; la elegida (FF: ninguna)
+_ol1:     LD    A,C
+          OR    A
+          JR    Z,_ol2
+          PUSH  HL
+          LD    HL,DIRTY
+          LD    A,B
+          CALL  ADD8T16
+          LD    A,(HL)
+          POP   HL
+          OR    A
+          JR    NZ,_olnx      ; sucia: no sirve
+_ol2:     PUSH  HL
+          LD    A,(HL)
+          INC   HL
+          LD    H,(HL)
+          LD    L,A           ; HL = su sello
+          OR    A
+          SBC   HL,DE
+          JR    Z,_oltk
+          JR    NC,_olpop
+_oltk:    ADD   HL,DE
+          EX    DE,HL         ; el nuevo menor
+          LD    A,B
+          LD    (CY_MAX),A
+_olpop:   POP   HL
+_olnx:    INC   HL
+          INC   HL
+          INC   B
+          LD    A,B
+          CP    NUMSECT
+          JR    C,_ol1
+          LD    A,(CY_MAX)
+          INC   A
+          SCF
+          RET   Z             ; FF: ninguna
+          DEC   A
+          OR    A
           RET
 
 ; ----- cpymeta -----
@@ -939,84 +931,81 @@ _docpy:   LD   DE,SDCARD
 
 
 ; ----------- up_lru
-; Update the LRU list. Increment all cache LRU values EXCEPT the one
-; referenced in A (which is cleared to zero).
-; INPUT: A - Slot number to clear
+; La ranura A pasa a ser la mas reciente: se le pone el sello siguiente
+; (STMPC). Antes era un contador de un byte por ranura que se incrementaba en
+; todas a cada acceso y se quedaba en FF: con 32 ranuras casi todas llegaban a
+; FF y el empate se resolvia por el numero de ranura, no por el uso.
 ; Register not maintained: A
 up_lru:   PUSH  HL
+          PUSH  DE
           PUSH  BC
-          LD    HL,LRU
-
-          ; Clear the slot to be used (set to FF)
-          CALL  ADD8T16
-          PUSH  HL          ; Keep the address of the currently used slot
-
-          ; Increment all LRU entries
-          LD    HL,LRU
-          LD    B,NUMSECT
-nxtlru:   INC   (HL)
-          JR    NZ,_lruok   ; No dejar que pase de FF a 0: una pagina sin uso
-          DEC   (HL)        ; parecia de golpe la mas reciente
-_lruok:   INC   HL
-          DJNZ  nxtlru
-          POP   HL
-          XOR   A
-          LD    (HL),A
-
-if IS_DEBUG
-          LD    HL,_m8
-          CALL  PRINT
-          LD    HL,LRU
-          LD    B,NUMSECT
-_dnxt:    LD    A,(HL)
+          LD    C,A
+          LD    HL,(STMPC)
           INC   HL
-          CALL  WRITE_8
-          LD    A,'-'
-          RST   08h
-          DJNZ  _dnxt
-          CALL  NL
-endif
-
+          LD    A,H
+          OR    L
+          JR    NZ,_ul1
+          LD    HL,STAMP      ; dio la vuelta (65536 accesos): todos a 0
+          LD    B,NUMSECT*2
+_ulz:     LD    (HL),0
+          INC   HL
+          DJNZ  _ulz
+          LD    HL,1
+_ul1:     LD    (STMPC),HL
+          EX    DE,HL
+          LD    A,C
+          ADD   A,A
+          LD    HL,STAMP
+          CALL  ADD8T16
+          LD    (HL),E
+          INC   HL
+          LD    (HL),D
           POP   BC
+          POP   DE
           POP   HL
           RET
-
-if IS_DEBUG
-_m8:      DEFB  'LRU Values: ',0
-endif
-
 
 ; ----- _chkcach -----
 ; Look for the SDCARD/SECTOR address in the cached blocks.
 ; INPUTS: None
 ; OUTPUT: BC       - address of buffer to use
 ;         A & Z    - Z (set) if no entry in the cahce, NZ if found.
-_chkcach:  LD   B,NUMSECT   ; Number of cached sectors
-           LD   C,0         ; Which cache entry is being used?
-           LD   DE,META
-_nxtent:   PUSH BC          ; Reuse BC
-           PUSH DE          ; Start of this meta block
-
-           LD   B,TESTSZ    ; Number of bytes to check
-           LD   HL,SDCARD   ; Test pattern to repeat
-_nxtb:     LD   A,(DE)
-           CP   (HL)
-           INC  DE
-           INC  HL
-           JR   NZ,_miss
-           DJNZ _nxtb
-
-           ; If we get here then the target block is in this
-           ; cache entry so won't need to load. Don't need to
-           ; change the cache values but need to update the
-           ; correct LRU and stats.
-
-           ; Update cache hit stats
+_chkcach:  ; Primero la ultima ranura usada: un bloque son 4 registros de CP/M
+           ; seguidos, asi que casi siempre es esa
+           LD   A,(SLOT)
+           LD   C,A
+           CALL _mtest
+           JR   Z,_hit
+           ; Si no, todas: primero solo el byte bajo del sector (lo que casi
+           ; siempre cambia), y la entrada completa si coincide
+           LD   HL,META+1
+           LD   B,NUMSECT
+           LD   DE,METASZ
+           LD   A,(SECTOR)
+_sc2:      CP   (HL)
+           JR   Z,_sc3
+_scn:      ADD  HL,DE
+           DJNZ _sc2
+           XOR  A          ; Z: no esta en la cache
+           RET
+_sc3:      LD   A,NUMSECT  ; C = esta ranura
+           SUB  B
+           LD   C,A
+           PUSH HL
+           PUSH BC
+           PUSH DE
+           CALL _mtest
+           POP  DE
+           POP  BC
+           POP  HL
+           JR   Z,_hit
+           LD   A,(SECTOR) ; no era: la siguiente
+           JR   _scn
+_hit:      ; Update cache hit stats
+           PUSH BC
            LD   HL,ST_HITS
            CALL INC64
-
-           POP  DE       ; Discard the start of meta data
-           POP  BC       ; Get the block number stored in C
+           POP  BC
            LD   A,C
            LD   (SLOT),A ; Store for later
 
@@ -1031,6 +1020,7 @@ if IS_DEBUG
            POP   AF
            POP   HL
 endif
+           LD   A,C
            CALL up_lru
 
            ; Get the address of the slot we're using. Need to return
@@ -1043,24 +1033,23 @@ endif
            OR   A
            RET
 
-           ; Wasn't this cache entry so try the next
-_miss:     POP  DE          ; Start of last meta data
-           POP  BC          ; Any more meta data blocks available?
-
-           REPT METASZ
-           INC  DE          ; Step to start of next meta data block
-           ENDM
-
-           INC   C          ; Next slot number
-
-           DJNZ  _nxtent
-
-if IS_DEBUG
-           CALL  NL
-endif
-           ; Get to here then there's no match in the cache
-           XOR   A          ; Return zero for cache miss
-           RET
+; _mtest: C = ranura -> Z si su entrada de META es SDCARD/SECTOR.
+; Cambia A, B, DE y HL
+_mtest:    LD   A,C
+           ADD  A,A
+           ADD  A,A
+           ADD  A,C        ; *5 (METASZ)
+           LD   HL,META
+           CALL ADD8T16
+           LD   DE,SDCARD
+           LD   B,TESTSZ
+_mt1:      LD   A,(DE)
+           CP   (HL)
+           RET  NZ
+           INC  DE
+           INC  HL
+           DJNZ _mt1
+           RET             ; Z
 
 if IS_DEBUG
 _m10:      DEFB  "Cache match in page: ",0
@@ -1073,7 +1062,7 @@ endif
 ; OUTPUT  BC - Address of the start of the slot
 ; A NOT preserved.
 getent:    PUSH HL
-           LD   HL,CACHE
+           LD   HL,CBASE
            OR   A        ; If slot zero then nothing to do
            JR   Z,_retchc
            LD   B,A
@@ -1164,7 +1153,10 @@ endif
 
 ; Meta data for each cached sector. There can be any number of these.
 ; For now there are 2 (=1KB)
-NUMSECT  EQU   8    ; Number of cache blocks.
+NUMSECT  EQU   32   ; Bloques de la cache: una pagina de 16 KB (CPAGE), que
+                    ; se pone en el banco 2 (CBASE) cuando se usa. Antes 8 (4 KB)
+                    ; dentro de ZIOS.
+CBASE    EQU   8000h ; El banco 2
 METASZ   EQU   5    ; 5 per meta cache entry
 TESTSZ   EQU   5    ; 5 of which are the address identifier
 SECTSZ   EQU   512  ; Size of the SDCard sector (should never change!)
@@ -1174,8 +1166,9 @@ APPSZ    EQU   128  ; Number of bytes in an application block
 ; Working space for new requests being processed
 WRT_MDE  DB    0    ; 0: deferable, 1=non-deferable, purge data
 SLOT     DB    0    ; Which cache slot is being used for this request
-CY_MAX   DB    0    ; Trabajo de cycslt: mayor LRU visto entre paginas limpias
+CY_MAX   DB    0    ; Trabajo de _oldest: la ranura elegida
 SLOTADD  DW    0    ; The address of the cached block currently being processed
+CPAGE    DB    0    ; Pagina de RAM de la cache (la reserva MD_INI; 0 = todavia no)
 SCT_OFF  DB    0    ; Offset into the 512 byte sector from which to return 128 bytes
 
 ; SDCARD and SECTOR will contain the values for the currently executing
@@ -1195,7 +1188,7 @@ META_WK  EQU   SECTOR+2 ; And a temporary pointer into the meta data area
 ;   Pointer to META data
 ;   Pointer to CACHE data
 ; 5 bytes in total
-t_cache    DEFL  CACHE
+t_cache    DEFL  CBASE
 t_meta     DEFL  META
 IDX:       REPT NUMSECT
            DW   t_meta        ; Pointer to the associated meta data entry
@@ -1216,15 +1209,10 @@ t_cache    +=   SECTSZ
 META     DC    NUMSECT*TESTSZ,2 ; A disk value of 2 means this is never matched on a cache lookup
 
 ; ----------------------------------------------------------
-; LRU list. This is implemented as follows:
-; + There is one byte cache block
-; + Initialised to zero
-; + On each cache page allocation, all bytes are incremented AND
-; + The byte representing the used location is cleared to zero
-; In this way the cache entry with the highest LRU number is the least
-; recently used and will be next used. The LRU byte values should never
-; exceed the number of cache pages.
-LRU      DC    NUMSECT,0
+; STAMP: un sello de 16 bits por ranura, el valor de STMPC la ultima vez que
+; se uso (up_lru). La de sello mas bajo es la que se reutiliza (cycslt).
+STAMP    DC    NUMSECT*2,0
+STMPC    DW    0
 
 ; DIRTY: One byte for each cache page. Zero means no writes, non-zero means
 ; writes have been made to the cache entry but nothing has been written
@@ -1232,8 +1220,11 @@ LRU      DC    NUMSECT,0
 ; should be cleared.
 DIRTY    DC    NUMSECT,0
 
-; The cache data itself
-CACHE    DEFS  NUMSECT*SECTSZ ; buffer to receive a single 512B block
+; Los datos de la cache estan en la pagina CPAGE. CACHE queda como espacio de
+; trabajo: MEM_PRB (hwsvc.asm) usa 768 bytes al arrancar, y cpout/cpin 128 de
+; paso cuando el DMA cruza al banco 2
+CACHE    DEFS  768
+CBNC     EQU   CACHE
 
 ENDBLK   EQU   $
 
