@@ -1779,7 +1779,8 @@ c_mem:  call setdma
         sub (ix+6)
         call pkb
         call crlf
-        ; aciertos de la cache
+        ; aciertos de la cache y la SD (E = 1: los 24 bytes)
+        ld e,1
         ld c,Z_CSTAT
         call BDOS
         ld hl,s_hits

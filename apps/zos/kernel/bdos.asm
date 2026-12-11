@@ -2413,14 +2413,17 @@ n_stdio:
         ld h,0
         ret
 
-; 8Fh cstat: aciertos y fallos de la cache (8 bytes) al DMA
-; DFh cstat: al DMA, de a 4 bytes: aciertos y fallos de la cache, bloques
+; DFh cstat, con E = 0: aciertos y fallos de la cache (8 bytes) al DMA
+; DFh cstat, con E = 1: al DMA, de a 4 bytes: aciertos y fallos de la cache, bloques
 ; leidos y escritos de la SD, y las vueltas esperando a la tarjeta al leer y
 ; al escribir (cada una es un byte por el SPI, unos 60 us). Los de la SD
 ; vuelven a 0 (desde la 1.0.3): MEM, una prueba y MEM dan los de la prueba
 n_cstat:
-        ld hl,CHITS
-        ld bc,8
+        ld a,e                  ; E = 0: solo los 8 bytes de la cache, como
+        or a                    ; antes de la 1.0.3 (un programa viejo con un
+        ld hl,CHITS             ; buffer de 8 no se pisa ni pone los
+        ld bc,8                 ; contadores de la SD en 0)
+        jp z,to_dma
         call to_dma
         ld ix,(CURP)
         ld e,(ix+P_DMA)
