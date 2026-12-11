@@ -13,6 +13,12 @@
         VAR CG_HASH, 2
         VAR CHITS, 4
         VAR CMISS, 4
+; los contadores de la SD (cstat) van al final del lugar del trampolin, en
+; KD: en VARS ya no hay lugar (desde la 1.0.3)
+SDRD    equ TRAMP2-16           ; bloques leidos de la SD (desde la ultima cstat)
+SDWR    equ TRAMP2-12           ; bloques escritos
+SDTOK   equ TRAMP2-8            ; vueltas esperando el FEh de cada lectura
+SDBSY   equ TRAMP2-4            ; vueltas esperando que la tarjeta termine de grabar
         VAR DRVT, 128           ; 16 unidades x 8
         VAR ALVOWN, NALV        ; unidad de cada vector de asignacion (FF libre)
         VAR ALVRR, 1

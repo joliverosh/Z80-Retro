@@ -246,7 +246,7 @@ boot:   di
         call mem_report
         call rtc_read
         call show_date
-        call fs_init            ; tarjetas, unidades, cache
+        FAR2 x_fsinit           ; tarjetas, unidades, cache (segunda pagina)
         FAR2 x_zsys_try         ; A:ZOS.SYS, si hay uno
         ; los shells
         ld hl,SHELLS
@@ -2071,7 +2071,7 @@ kcopy:  ld (CURW0),a
         ret
         ENT
 tramp_len equ $-tramp_img
-        ASSERT TRAMP+tramp_len <= TRAMP2
+        ASSERT TRAMP+tramp_len <= SDRD
 
 kend:
         ASSERT kend <= 4000h
@@ -2098,6 +2098,7 @@ p2beg:
         include "passwd.asm"
         include "bios3.asm"
         include "sdinit.asm"
+        include "parse.asm"
 shim_img:                       ; la plantilla del puente: 1024 bytes, aqui
         ENT
         include "shim.asm"

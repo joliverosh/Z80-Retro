@@ -1117,92 +1117,8 @@ pw_delim:
 .y:     cp a
         ret
 
-; BDOS 152 (CP/M 3, MP/M): DE = {texto, FCB}. Devuelve HL = siguiente separador,
-; 0 si no queda nada, FFFF si hay error
-b_parse:
-        ld hl,RECBUF
-        ld bc,4
-        call copy_in
-        ld de,(RECBUF)
-        ld hl,XBUF
-        ld bc,128
-        call copy_in
-        xor a
-        ld (XBUF+127),a
-        ld hl,XBUF              ; a mayusculas
-.u:     ld a,(hl)
-        or a
-        jr z,.ux
-        cp 'a'
-        jr c,.un
-        cp 'z'+1
-        jr nc,.un
-        sub 20h
-        ld (hl),a
-.un:    inc hl
-        jr .u
-.ux:    ld hl,XBUF
-.sp:    ld a,(hl)               ; espacios y tabuladores
-        cp ' '
-        jr z,.sk
-        cp 9
-        jr nz,.go
-.sk:    inc hl
-        jr .sp
-.go:    ld de,KFCB
-        call parse_fcb
-        ld de,KFCB+16           ; la clave y el resto en 0
-        ld b,20
-        xor a
-.z:     ld (de),a
-        inc de
-        djnz .z
-        ld a,(hl)               ; ;CLAVE (CP/M 3): a +16..23, el largo a +26
-        cp ';'
-        jr nz,.np
-        inc hl
-        ld de,KFCB+16
-        ld c,0
-.pw:    ld a,(hl)
-        call pw_delim
-        jr z,.pe
-        ld a,c
-        cp 8
-        jr nc,.ps
-        ld a,(hl)
-        ld (de),a
-        inc de
-        inc c
-.ps:    inc hl
-        jr .pw
-.pe:    ld a,c
-        ld (KFCB+26),a
-.pf:    ld a,c                  ; en blancos hasta 8
-        cp 8
-        jr nc,.np
-        ld a,' '
-        ld (de),a
-        inc de
-        inc c
-        jr .pf
-.np:    push hl
-        ld hl,KFCB
-        ld de,(RECBUF+2)
-        ld bc,36
-        call copy_out
-        pop hl
-        ld a,(hl)
-        or a
-        jr z,.end
-        cp CR
-        jr z,.end
-        ld de,XBUF
-        or a
-        sbc hl,de
-        ld de,(RECBUF)
-        add hl,de
-        ret
-.end:   ld hl,0
+b_parse:                        ; BDOS 152: en la segunda pagina (parse.asm)
+        FAR2 x_parse
         ret
 
 ; BDOS 141 (MP/M): DE = tics de 60 Hz
@@ -2498,10 +2414,30 @@ n_stdio:
         ret
 
 ; 8Fh cstat: aciertos y fallos de la cache (8 bytes) al DMA
+; DFh cstat: al DMA, de a 4 bytes: aciertos y fallos de la cache, bloques
+; leidos y escritos de la SD, y las vueltas esperando a la tarjeta al leer y
+; al escribir (cada una es un byte por el SPI, unos 60 us). Los de la SD
+; vuelven a 0 (desde la 1.0.3): MEM, una prueba y MEM dan los de la prueba
 n_cstat:
         ld hl,CHITS
         ld bc,8
-        jp to_dma
+        call to_dma
+        ld ix,(CURP)
+        ld e,(ix+P_DMA)
+        ld d,(ix+P_DMA+1)
+        ld hl,8
+        add hl,de
+        ex de,hl
+        ld hl,SDRD
+        ld bc,16
+        call copy_out
+        ld hl,SDRD
+        ld b,16
+.z:     ld (hl),0
+        inc hl
+        djnz .z
+        ld hl,0
+        ret
 
 ; ============================================================================
 ;  servicios de ZIOS (RST 30h) para los programas hechos para la placa

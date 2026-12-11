@@ -19,6 +19,17 @@
         rra
         rl e
         ENDM
+        ; SPIRF: como SPIR1 sin el LD A,D: 45 ciclos por bit en vez de 49.
+        ; Despues de IN y RRA el bit 0 de A es SDA (bit 1 del puerto), que con
+        ; el I2C quieto esta en 1 (LATCH_IDLE): sirve tal cual de MOSI = 1 para
+        ; el bit siguiente. sd_read lo usa si SDA esta alto al empezar
+        MACRO SPIRF
+        out (SPIL),a
+        out (SPIH),a
+        in a,(IN64)
+        rra
+        rl e
+        ENDM
 
 ; spi_tx: A = byte. Conserva BC, DE, HL
 spi_tx: SPIW1
@@ -144,8 +155,18 @@ sd_read:
         or c
         jr nz,.tok
         jp .err
-.data:  ld b,0
+.data:  push hl                 ; las vueltas (0 - BC) a SDTOK
+        ld hl,0
+        or a
+        sbc hl,bc
+        ld de,SDTOK
+        call addst
+        pop hl
+        ld b,0
         ld d,1
+        in a,(IN64)             ; SDA alto (el I2C quieto): el bucle rapido
+        and 2
+        jp nz,.fast
 .byte:  SPIR1                   ; 2 x 256 bytes, el byte entero en linea
         SPIR1
         SPIR1
@@ -168,7 +189,7 @@ sd_read:
         inc hl
         dec b
         jp nz,.byte
-        call spi_rx             ; CRC
+.crc:   call spi_rx             ; CRC
         call spi_rx
         call sd_desel
         or a
@@ -176,6 +197,30 @@ sd_read:
 .err:   call sd_desel
         scf
         ret
+.fast:  ld a,d                  ; A = 1, y despues el SDA de cada lectura
+.fb:    SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        ld (hl),e
+        inc hl
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        SPIRF
+        ld (hl),e
+        inc hl
+        dec b
+        jp nz,.fb
+        jp .crc
 
 ; sd_write: C = tarjeta, SDLBA = bloque, HL = origen (512). Carry si falla
 sd_write:
@@ -230,7 +275,12 @@ sd_write:
         or c
         jr nz,.busy
         jr .err
-.done:  call sd_desel
+.done:  ld hl,0                 ; las vueltas a SDBSY
+        or a
+        sbc hl,bc
+        ld de,SDBSY
+        call addst
+        call sd_desel
         or a
         ret
 .err:   call sd_desel
@@ -308,6 +358,12 @@ sd_rw:  ld (SDOP),a
         scf
         ret
 .ok:    pop bc
+        ld a,(SDOP)             ; un bloque mas, leido o escrito
+        or a
+        ld hl,SDRD
+        jr z,.ok1
+        ld hl,SDWR
+.ok1:   call inc32
         or a
         ret
 
@@ -590,6 +646,25 @@ slot_map:
         or a
         ret
 
+; addst: (DE) += HL, 32 bits (los contadores de la SD)
+addst:  ex de,hl
+        ld a,(hl)
+        add a,e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        adc a,d
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        adc a,0
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        adc a,0
+        ld (hl),a
+        ret
+
 inc32:  inc (hl)
         ret nz
         inc hl
@@ -828,117 +903,6 @@ dpb_rom:
         db 0C0h, 0
         dw 0
         dw 0
-
-; fs_init: tarjetas, mapa de unidades y cache
-fs_init:
-        ld a,0FFh
-        ld hl,ALVOWN
-        ld b,NALV
-.a:     ld (hl),a
-        inc hl
-        djnz .a
-        ld a,CACHE_MAX
-        ld (CMAX),a
-        ; cache: la mitad de las paginas libres, hasta 16 (luego crece y se achica sola)
-        ld a,(NFREE)
-        srl a
-        cp CACHE_MAX
-        jr c,$+4
-        ld a,CACHE_MAX
-        cp CACHE_MIN
-        jr nc,$+4
-        ld a,CACHE_MIN
-        ld b,a
-.cg:    push bc
-        call alloc_page
-        jr c,.cgx
-        ld e,a
-        ld hl,PGOWN
-        ld d,0
-        add hl,de
-        ld (hl),0
-        ld hl,NFREE
-        inc (hl)
-        ld a,e
-        call cache_grow
-.cgx:   pop bc
-        djnz .cg
-        ; las tarjetas
-        xor a
-        call sd_init
-        ld hl,s_sd0
-        call sd_report
-        ld a,1
-        call sd_init
-        ld hl,s_sd1
-        call sd_report
-        ; mapa: A-F y I-P -> discos 1-16 de la tarjeta 0, H: la flash
-        ld ix,DRVT
-        ld b,16
-        ld c,1                  ; disco virtual
-.m:     ld (ix+DT_TYPE),1
-        ld (ix+DT_DEV),0
-        ; base = disco * 8192 bloques = disco << 13
-        ld l,0
-        ld a,c
-        rlca
-        rlca
-        rlca
-        rlca
-        rlca
-        ld h,a
-        and 0E0h
-        ld (ix+DT_BASE+1),a
-        ld a,h
-        and 1Fh
-        ld (ix+DT_BASE+2),a
-        ld (ix+DT_BASE),0
-        ld (ix+DT_ALV),0FFh
-        ld (ix+DT_FLG),0
-        ld de,8
-        add ix,de
-        inc c
-        djnz .m
-        ld ix,DRVT+7*8          ; H: = flash
-        ld (ix+DT_TYPE),2
-        ld (ix+DT_FLG),6        ; solo lectura, para siempre (bit 2: la BDOS 13 y la 37 no lo quitan)
-        ; arrancado desde la RAM (ZOSLOAD, BOS 5 o A:ZOS.SYS): la flash puede ser
-        ; la de ZLoader, asi que H: es el disco ZOSH_DISK de la SD (los
-        ; programas de ZOS), tambien de solo lectura
-        ld a,(FROMSYS)
-        or a
-        jr z,.hfl
-        ld (ix+DT_TYPE),1
-        ld (ix+DT_DEV),0
-        ld (ix+DT_BASE),0
-        ld (ix+DT_BASE+1),low (ZOSH_DISK << 5)
-        ld (ix+DT_BASE+2),ZOSH_DISK >> 3
-.hfl:
-        ; sin tarjeta: las unidades de la SD no existen
-        ld a,(SDOK)
-        or a
-        jr nz,.sdok
-        ld ix,DRVT
-        ld b,16
-.nz:    ld a,(ix+DT_TYPE)
-        cp 1
-        jr nz,.nz2
-        ld (ix+DT_TYPE),0
-.nz2:   ld de,8
-        add ix,de
-        djnz .nz
-.sdok:  ; cache
-        ld a,(CNPG)
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        call kdec0
-        ld hl,s_cache
-        call kputs
-        ret
 
 sd_report:
         push af

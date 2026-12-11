@@ -1790,6 +1790,27 @@ c_mem:  call setdma
         call puts
         ld hl,(DMA+4)
         call pdec
+        call crlf
+        ; la SD desde el MEM anterior: bloques y vueltas de espera (cstat
+        ; las pone en 0; desde la 1.0.3)
+        ld hl,s_sdrd
+        call puts
+        ld hl,(DMA+8)
+        call pdec
+        ld hl,s_sdwt
+        call puts
+        ld hl,(DMA+16)
+        call pdec
+        ld hl,s_sdwr
+        call puts
+        ld hl,(DMA+12)
+        call pdec
+        ld hl,s_sdbs
+        call puts
+        ld hl,(DMA+20)
+        call pdec
+        ld a,')'
+        call putc
         jp crlf
 
 pkb:    ld l,a
@@ -4274,6 +4295,10 @@ s_kb:   db " KB",0
 s_kbfree: db " KB free",0
 s_hits: db "Cache hits ",0
 s_miss: db ", misses ",0
+s_sdrd: db "SD since last MEM: ",0
+s_sdwt: db " blocks read (waits ",0
+s_sdwr: db "), ",0
+s_sdbs: db " written (waits ",0
 s_utc:  db 0                    ; la hora del DS1307 es la local (como la pone ZLoader)
 s_up:   db "Up ",0
 s_cpu:  db ", CPU ",0
