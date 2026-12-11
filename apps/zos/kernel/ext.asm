@@ -543,6 +543,8 @@ x_zsys_try:
         ; el registro de la firma (DMA en C000: NOPAGE; queda en RECBUF)
         ld (ix+P_DMA),0
         ld (ix+P_DMA+1),0C0h
+        ld a,1
+        ld (RDKEEP),a
         CALL0 f_readseq_adv
         or a
         jp nz,.bad

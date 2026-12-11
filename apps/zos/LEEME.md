@@ -1,8 +1,27 @@
-# ZOS 1.0.1 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0.2 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
+
+- **1.0.2 (10-dic-2026): la consola y las copias del disco, más rápidas.** Probada solo en zemu (falta la placa); `tests/xfer.sh` (XMODEM y YMODEM por la SIO B, con lrzsz) da lo mismo que con la 1.0.1, y LARGA10 corre 40 minutos emulados sin errores. Cuatro cambios, medidos en zemu con 64 000 caracteres (líneas de 64) y un archivo de 64 KB:
+  - **La salida por la SIO sin una interrupción por carácter.** Con el anillo vacío, el carácter va directo al puerto si el transmisor está libre (RR0 bit 2) y la interrupción de tx queda apagada (WR1 18h en la A, 1Ch en la B). Solo cuando hay que esperar (el transmisor ocupado o `^S`) el carácter va al anillo y se prende la interrupción (`tx_kick`) hasta que el anillo se vacía (`tx_next`). Antes cada carácter costaba una interrupción de unos 650 ciclos, casi lo que tarda en salir a 115200. Si el transmisor se vacía justo después de prender la interrupción, `tx_kick` lo ve en RR0 y manda el primero (escribir el dato borra la interrupción pendiente); `tty_txisr` mira RR0 antes de escribir.
+  - **La pantalla de las consolas virtuales es un anillo de 24 líneas** (`VS_TOP`): un LF en la última línea ya no mueve 1840 bytes con LDIR (unos 39 000 ciclos), solo avanza `VS_TOP` y borra una línea. ESC [ J y ESC [ K se hacen por líneas; `x_vcdraw` redibuja igual. De paso: una línea de más de 80 columnas en la última fila dejaba un 00 en lugar de su carácter 81 (vc_lf no conservaba C).
+  - **La BDOS 9 recorre el texto de a una página** (la del programa queda en la ventana 2 y solo se vuelve a poner si `c_out` la cambió) en vez de `ufetch` por carácter; `vc_scr` no guarda AF, HL ni IX (tty_putc no los necesita) y calcula IX en línea.
+  - **Las copias entre el núcleo y el programa por la ventana 0** (`cpx0` y `kcopy`, que vive en KD junto al trampolín y pone la página del programa en la ventana 0 con CURW0, así una interrupción la vuelve a dejar). La ventana 2 ya no se toca, así que cada registro va directo de la caché al DMA (y del DMA a la caché) sin pasar por RECBUF: una copia de 128 bytes menos por registro. Lo que viene de la página 0 del núcleo (los DPB de la BDOS 31, `ccp3_img`) sigue por el camino de antes. El cargador de `.PRL` y el de `ZOS.SYS` miran el registro en RECBUF: lo piden con `RDKEEP`.
+  - Para hacer lugar en la página 0: `sd_init` pasó a la segunda página (`sdinit.asm`, con sus copias de las rutinas del SPI), y salieron `sd_arg0` y `vc_ix`, que ya no se usaban.
+
+  | zemu, 7,3728 MHz | 1.0.1 | 1.0.2 |
+  |---|---|---|
+  | 64 000 caracteres con la BDOS 2 | 34,3 s | 20,3 s |
+  | 64 000 caracteres con la BDOS 9 | 25,8 s | 13,1 s |
+  | `TYPE` de 64 KB | 41,6 s | 26,9 s |
+  | BENCH (el de `apps/cpmc`): consola | 2000 car/s | 2744 car/s |
+  | BENCH: leer de a 1 KB | 65,6 KB/s | 76,8 KB/s |
+  | Leer 64 KB 8 veces de a 128 (BDOS 20; la primera de la SD) | 10,8 s | 9,6 s |
+  | Escribir 64 KB 4 veces de a 128 (BDOS 21) | 13,7 s | 13,1 s |
+
+  La regresión, `t_fs`, `t_redir`, `t_ext`, `t_vc`…`t_vc4` y los `tests/*.sh` dan lo mismo que con la 1.0.1, salvo la hora y el orden en que se mezcla la salida de un programa en segundo plano (`sdfail.sh` cuenta un aviso de error más o menos, según cuándo cae el reintento). `VCTEST` (`ESC [ H J K A B C D`, `ESC 7 8`, 30 líneas y líneas de 85 caracteres, y cambio de consola para redibujar) da la misma pantalla, salvo el 00 de la línea larga. Arranque desde `A:ZOS.SYS`, `SDIR.PRL`, `STAT DSK:`, `COPY`, `PIP`, `CMP` y `SHA256` de 64 KB, iguales.
 
 - **1.0.1 (6-dic-2026): la entrada redirigida, de a 128 bytes.** En la placa, `WC A:CRON.LOG` (50 KB) tardaba 3,8 s y `WC < A:CRON.LOG` 16,3 s: GREP, WC y MORE leen la entrada redirigida con `sgetc` (`apps/cpmc/cpm.c`), que pedía cada carácter con la BDOS 1. La llamada nueva **F1h** (sread) da de una vez lo que queda del registro de la entrada (hasta 128 bytes) en el DMA; `sgetc` la usa y, si no está (ZOS anterior) o la entrada no está redirigida, sigue con la BDOS 1. En zemu, `WC < LOG.TXT` (152 KB, con la caché ya llena): de 49,6 s a 15,9 s (`WC LOG.TXT`, 10,9 s); GREP, de 101 a 67 s. La salida de WC, GREP y MORE (con tuberías, `<` y paginando) es la misma que con la 1.0. Los filtros de Semilla (SORT, SED, AWK…) leen por líneas con la BDOS 10 y no cambian. `apps/cpmc-zos.patch` rehecho (la parte de `delay` ya no se aplicaba).
 - **1.0 (6-dic-2026).** La versión que se usa todos los días en la Z80 CPU Rev 2.2. Sobre la 0.8.4, solo `TIME` con redirección: `TIME WC < ARCHIVO` corría WC sin la entrada (la redirección se la quedaba TIME) y `TIME DIR > X` mandaba también el tiempo al archivo. Ahora la redirección es de la orden y el tiempo sale en la consola; con una tubería (`TIME TYPE X | WC`) se mide la primera etapa. La firma (FFDF, la llamada 84h, el número de serie) pasa a 10h.

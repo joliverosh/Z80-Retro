@@ -303,6 +303,9 @@ copy_x: ld (CDIR),a
         ld (UADDR),de
         ld (KADDR),hl
         ld (CLEN),bc
+        ld a,h                  ; del lado del nucleo, en la ventana 1 o 2: la
+        cp 40h                  ; pagina del programa va a la ventana 0, con
+        jr nc,cpx0              ; kcopy (en KD); la ventana 2 no se toca
 .l:     ld hl,(CLEN)
         ld a,h
         or l
@@ -334,6 +337,59 @@ copy_x: ld (CDIR),a
         call fldir
         ld (KADDR),de
         jr .l
+
+; cpx0: copy_x por la ventana 0 (desde la 1.0.2). El lado del nucleo puede
+; estar en la ventana 2 (una ranura de la cache): los registros van directo
+; de la cache al programa, sin pasar por RECBUF
+cpx0:   ld hl,(CLEN)
+        ld a,h
+        or l
+        ret z
+        ld de,(UADDR)
+        ld a,d                  ; A = pagina de DE, DE = desplazamiento,
+        rlca                    ; BC = lo que queda en la pagina
+        rlca
+        and 3
+        ld hl,(XMAP)
+        add a,l
+        ld l,a
+        jr nc,$+3
+        inc h
+        ld a,d
+        and 3Fh
+        ld d,a
+        xor a
+        sub e
+        ld c,a
+        ld a,40h
+        sbc a,d
+        ld b,a
+        push hl                 ; (el mapa)
+        ld hl,(CLEN)
+        or a
+        sbc hl,bc
+        jr nc,.rm               ; CLEN >= lo que queda: trozo = BC
+        ld bc,(CLEN)
+        ld hl,0
+.rm:    ld (CLEN),hl
+        ld hl,(UADDR)
+        add hl,bc
+        ld (UADDR),hl
+        pop hl
+        ld a,(hl)               ; la pagina
+        push af
+        ld hl,(KADDR)
+        push hl
+        add hl,bc
+        ld (KADDR),hl
+        pop hl
+        ld a,(CDIR)
+        or a
+        jr z,.out
+        ex de,hl                ; del programa al nucleo
+.out:   pop af
+        call kcopy
+        jr cpx0
 
 ; fldir: como LDIR (HL -> DE, BC bytes, BC > 0), con LDI de a 16: unos 16,5
 ; ciclos por byte en vez de 21. Las copias entre el programa y el nucleo (cada
@@ -639,20 +695,43 @@ b_setio:
         ret
 
 b_print:
-        ld a,(SCB+37h)          ; el delimitador (BDOS 110), en la pila
-        push af
-.l:     call ufetch
-        pop bc
-        push bc
-        cp b
-        jr z,.e
+        ; de a una pagina: la del texto queda en la ventana 2 mientras se
+        ; escribe (antes, umap por cada caracter); si c_out la cambio (la
+        ; pantalla virtual, la salida a un archivo), se vuelve a poner
+        ld a,(SCB+37h)          ; el delimitador (BDOS 110)
+.pg:    push af
         push de
-        call c_out
+        call umap               ; HL = en la ventana 2, BC = lo que queda de la pagina
         pop de
+        pop af
+.l:     cp (hl)
+        jr z,.e
+        push af                 ; el delimitador
+        push bc
+        push de
+        push hl
+        ld a,(KW2)
+        push af                 ; la pagina del texto
+        ld a,(hl)
+        call c_out
+        pop af
+        ld hl,KW2
+        cp (hl)
+        call nz,map2
+        pop hl
+        pop de
+        pop bc
+        inc hl
         inc de
+        dec bc
+        ld a,b
+        or c
+        jr z,.np
+        pop af
         jr .l
-.e:     pop af
-        ld hl,0
+.np:    pop af                  ; se acabo la pagina
+        jr .pg
+.e:     ld hl,0
         ret
 
 b_const:
@@ -1692,6 +1771,8 @@ n_spawn:
         ld ix,(CURP)
         ld (ix+P_DMA),0
         ld (ix+P_DMA+1),1
+        ld a,1
+        ld (RDKEEP),a
         call f_readseq_adv      ; la cabecera (queda tambien en RECBUF)
         or a
         jr nz,.prlbad

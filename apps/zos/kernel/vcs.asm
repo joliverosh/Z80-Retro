@@ -3,7 +3,9 @@
 ;  caracter, asi que no pasa por el trampolin)
 ;
 ;  VCPG en la ventana 2: pantalla n en 8000h + n*800h (80x24, solo texto),
-;  estado en A000h + n*16. Se entiende lo que usan los programas: CR, LF, BS,
+;  estado en A000h + n*16. Las 24 lineas son un anillo: la fila 0 de la
+;  pantalla es la linea VS_TOP, y al desplazar solo se mueve VS_TOP y se
+;  borra una linea (antes se movian 1840 bytes con LDIR en cada LF del final). Se entiende lo que usan los programas: CR, LF, BS,
 ;  TAB, ESC 7/8/c y CSI H f J K A B C D (lo demas se ignora).
 ; ============================================================================
 VS_ROW  equ 0
@@ -16,6 +18,7 @@ VS_SC   equ 6
 VS_BASE equ 7                   ; byte alto de la pantalla
 VS_LPL  equ 8                   ; direccion de la linea del cursor
 VS_LPH  equ 9
+VS_TOP  equ 10                  ; linea del anillo que es la fila 0
 VS_SIZE equ 16                  ; estado en A000h + n*16
 
 ; vc_map: la pagina de las pantallas en la ventana 2 (devuelve A = la anterior)
@@ -32,24 +35,19 @@ VS_SIZE equ 16                  ; estado en A000h + n*16
         out (PG2),a
         ENDM
 
-; vc_ix: B = consola virtual -> IX = su estado
-vc_ix:  ld a,b
+
+; vc_scr: B = consola virtual, C = caracter. Conserva BC, DE e IY (no AF, HL
+; ni IX: tty_putc, el unico que la llama, no los necesita). Pone VCPG en la
+; ventana 2 siempre y al final deja KW2 (KW2 no siempre es lo que hay en
+; ella al entrar al nucleo)
+vc_scr: VCMAP
+        ld a,b                  ; IX = su estado: A000h + consola*16
         add a,a
         add a,a
         add a,a
         add a,a
         ld ixl,a
         ld ixh,0A0h
-        ret
-
-; vc_scr: B = consola virtual, C = caracter. Conserva todo (tambien la
-; ventana 2: KW2 no siempre es lo que hay en ella al entrar al nucleo, asi que
-; se pone VCPG siempre y al final se deja KW2)
-vc_scr: push af
-        push hl
-        push ix
-        VCMAP
-        call vc_ix
         ; lo comun: imprimible, sin secuencia en curso, con lugar en la linea
         ld a,(ix+VS_EST)
         or a
@@ -70,9 +68,6 @@ vc_scr: push af
         ld (hl),c
         inc (ix+VS_COL)
 .done:  VCUNMAP
-        pop ix
-        pop hl
-        pop af
         ret
 .slow:  push bc
         push de
@@ -81,11 +76,26 @@ vc_scr: push af
         pop bc
         jr .done
 
-; vc_lp: VS_LPL/H = base + fila*80 (despues de cambiar la fila). Conserva todo
+; vc_lp: VS_LPL/H = la linea de la fila del cursor (despues de cambiar la
+; fila o VS_TOP). Conserva todo
 vc_lp:  push af
         push hl
-        push de
-        ld l,(ix+VS_ROW)
+        ld a,(ix+VS_ROW)
+        call vc_rowa
+        ld (ix+VS_LPH),h
+        ld (ix+VS_LPL),l
+        pop hl
+        pop af
+        ret
+
+; vc_rowa: A = fila (0-23) -> HL = su linea: base + ((VS_TOP + fila) mod 24) * 80
+vc_rowa:
+        add a,(ix+VS_TOP)
+        cp 24
+        jr c,.r
+        sub 24
+.r:     push de
+        ld l,a
         ld h,0
         add hl,hl
         add hl,hl
@@ -98,11 +108,8 @@ vc_lp:  push af
         add hl,de
         ld a,h
         add a,(ix+VS_BASE)
-        ld (ix+VS_LPH),a
-        ld (ix+VS_LPL),l
+        ld h,a
         pop de
-        pop hl
-        pop af
         ret
 
 vc_chr: ld a,(ix+VS_EST)
@@ -117,7 +124,9 @@ vc_chr: ld a,(ix+VS_EST)
         cp 80
         jr c,.pc
         ld (ix+VS_COL),0        ; al final de la linea: a la siguiente
+        push bc                 ; (vc_lf no conserva el caracter)
         call vc_lf
+        pop bc
 .pc:    call vc_addr
         ld (hl),c
         inc (ix+VS_COL)
@@ -295,58 +304,61 @@ vc_chr: ld a,(ix+VS_EST)
 .ed:    ld a,(ix+VS_P1)
         cp 2
         jp nc,vc_clsall
-        call vc_addr            ; HL = cursor
         or a
         jr nz,.ed1
-        ex de,hl                ; hasta el final
-        ld h,(ix+VS_BASE)
-        ld l,0
-        ld bc,1920
-        add hl,bc
-        or a
-        sbc hl,de
-        ld b,h
-        ld c,l
-        ex de,hl
-        jp vc_fill
-.ed1:   ld d,(ix+VS_BASE)       ; desde el principio
-        ld e,0
-        or a
-        sbc hl,de
-        inc hl
-        ld b,h
-        ld c,l
-        ex de,hl
-        jp vc_fill
-.el:    ld a,(ix+VS_COL)
+        call vc_el0             ; del cursor al final: su linea y las de abajo
+        ld a,(ix+VS_ROW)
+.z0:    inc a
+        cp 24
+        ret nc
         push af
-        ld (ix+VS_COL),0
-        call vc_addr            ; HL = principio de la linea
+        call vc_rowfill
         pop af
-        ld (ix+VS_COL),a
-        ld e,a
-        ld a,(ix+VS_P1)
-        ld bc,80
+        jr .z0
+.ed1:   xor a                   ; del principio al cursor
+.z1:    cp (ix+VS_ROW)
+        jr z,vc_el1
+        push af
+        call vc_rowfill
+        pop af
+        inc a
+        jr .z1
+.el:    ld a,(ix+VS_P1)
         cp 2
-        jp nc,vc_fill
+        jr nc,vc_elall
         or a
-        jr nz,.el1
-        ld a,e                  ; del cursor al final
+        jr z,vc_el0
+vc_el1: ld a,(ix+VS_COL)        ; del principio de la linea al cursor
+        cp 80
+        jr c,.a
+        ld a,79
+.a:     inc a
+        ld c,a
+        ld b,0
+        jr vc_ell
+vc_elall:
+        ld bc,80
+vc_ell: ld l,(ix+VS_LPL)        ; BC desde el principio de la linea
+        ld h,(ix+VS_LPH)
+        jr vc_fill
+vc_el0: ld a,(ix+VS_COL)        ; del cursor al final de la linea
         cp 80
         ret nc
-        ld d,0
-        add hl,de
+        ld e,a
         ld a,80
         sub e
         ld c,a
-        jp vc_fill
-.el1:   ld a,e                  ; del principio al cursor
-        cp 80
-        jr c,.el2
-        ld a,79
-.el2:   inc a
-        ld c,a
-        jp vc_fill
+        ld b,0
+        ld d,b
+        ld l,(ix+VS_LPL)
+        ld h,(ix+VS_LPH)
+        add hl,de
+        jr vc_fill
+; vc_rowfill: A = fila: a blancos
+vc_rowfill:
+        call vc_rowa
+        ld bc,80
+        jr vc_fill
 
 ; vc_addr: HL = posicion del cursor (conserva A)
 vc_addr:
@@ -381,20 +393,20 @@ vc_clsall:
         ld bc,1920
         jr vc_fill
 
-; vc_lf: baja una linea (con desplazamiento)
+; vc_lf: baja una linea. En la ultima, la de arriba pasa a ser la de abajo
+; (VS_TOP + 1) y se borra
 vc_lf:  ld a,(ix+VS_ROW)
         inc a
         cp 24
         jr nc,.sc
         ld (ix+VS_ROW),a
         jp vc_lp
-.sc:    ld d,(ix+VS_BASE)
-        ld e,0
-        ld hl,80
-        add hl,de
-        ld bc,23*80
-        ldir
-        ex de,hl
-        ld bc,80
-        jr vc_fill
+.sc:    ld a,(ix+VS_TOP)
+        inc a
+        cp 24
+        jr c,.t
+        xor a
+.t:     ld (ix+VS_TOP),a
+        call vc_lp
+        jr vc_elall
 

@@ -37,6 +37,7 @@ _v = _v + size
         VAR PGOWN, 256          ; dueno de cada pagina: 0 libre, 1 en uso, 2 cache, FF no hay
         VAR MAXPG, 1            ; ultima pagina de RAM
         VAR NFREE, 1
+        VAR RDKEEP, 1           ; 1: f_rd deja tambien el registro en RECBUF (el cargador)
         VAR XMAP, 2             ; mapa para copy_in/copy_out
         VAR TTY0, 16
         VAR TTY1, 16
@@ -1305,7 +1306,7 @@ sio_tab_a:
         db 04h, 0C4h            ; WR4: x64, 1 bit de parada (115200 con 7,3728 MHz)
         db 03h, 0C1h            ; WR3: rx 8 bits
         db 05h, 0EAh            ; WR5: tx 8 bits, DTR, RTS
-        db 01h, 1Ah             ; WR1: int rx (todos), int tx
+        db 01h, 18h             ; WR1: int rx (todos); la de tx se prende cuando hace falta (tx_int)
         db 30h                  ; error reset
 .e:
 sio_tab_b:
@@ -1315,7 +1316,7 @@ sio_tab_b:
         db 03h, 0C1h
         db 05h, 0EAh
         db 02h, 0E0h            ; WR2: vector base E0
-        db 01h, 1Eh             ; WR1: int rx, int tx, estado en el vector
+        db 01h, 1Ch             ; WR1: int rx, estado en el vector (la de tx: tx_int)
         db 30h
 .e:
 
@@ -1529,19 +1530,33 @@ rx_wkflush:
         ld hl,(RXWKP)
         jp wakeup
 
-; tty_txisr: transmisor vacio
+; ---------------------------------------------------------------------------
+;  salida por la SIO. Con el anillo vacio la salida es directa y SIN la
+;  interrupcion de tx: el caracter va al puerto si el transmisor esta libre
+;  (RR0 bit 2). Solo cuando hay que esperar (el transmisor ocupado, o ^S) va
+;  al anillo, y entonces se prende la interrupcion de tx hasta que el anillo
+;  se vacia. Antes cada caracter costaba una interrupcion (unos 650 ciclos,
+;  casi lo mismo que tarda en salir a 115200).
+;  TT_ACT = 1: interrupcion de tx prendida, el anillo se esta vaciando.
+
+; tty_txisr: el transmisor quedo vacio (interrupcion)
 tty_txisr:
         ld c,(iy+TT_CTL)
-        bit 2,(iy+TT_FLG)       ; parada con ^S: no manda mas
-        jr nz,.stop
+        in a,(c)                ; RR0: bit 2 = buffer de tx vacio
+        bit 2,a
+        jr nz,tx_next
+        ld a,28h                ; (lleno: la proxima vez)
+        out (c),a
+        ret
+; tx_next: IY, C = control, transmisor vacio: el siguiente del anillo, o se
+; apaga la interrupcion si no hay mas (o si esta parada con ^S)
+tx_next:
+        bit 2,(iy+TT_FLG)
+        jr nz,.off
         ld a,(iy+TT_TXT)
         cp (iy+TT_TXH)
-        jr nz,.send
-        ld a,28h                ; reset de la interrupcion de tx
-        out (c),a
-        ld (iy+TT_ACT),0
-        jr .wk
-.send:  ld l,a
+        jr z,.off
+        ld l,a
         inc a
         ld (iy+TT_TXT),a
         ld h,(iy+TT_TXB)
@@ -1554,6 +1569,14 @@ tty_txisr:
         sub (iy+TT_TXT)
         cp 128
         ret nc
+        jr .wk
+.off:   xor a
+        call tx_int
+        ld a,28h                ; reset de la interrupcion de tx
+        out (c),a
+        ld (iy+TT_ACT),0
+        bit 2,(iy+TT_FLG)       ; parada: no se despierta a nadie
+        ret nz
 .wk:    bit 1,(iy+TT_FLG)
         ret z
         res 1,(iy+TT_FLG)
@@ -1562,10 +1585,35 @@ tty_txisr:
         inc hl
         inc hl                  ; canal: consola+2
         jp wakeup
-.stop:  ld a,28h
+
+; tx_int: IY = consola fisica, A = 0 apaga, 2 prende la interrupcion de tx
+; (WR1: 18h en la A, 1Ch en la B, que lleva el estado en el vector). Con DI.
+; Deja C = control
+tx_int: ld c,(iy+TT_CTL)
+        ld b,a
+        ld a,1
         out (c),a
-        ld (iy+TT_ACT),0
+        ld a,c
+        cp SIOA_C
+        ld a,18h
+        jr z,.a
+        ld a,1Ch
+.a:     or b
+        out (c),a
         ret
+
+; tx_kick: IY = consola fisica, con DI, hay algo en el anillo: prende la
+; interrupcion y, si el transmisor ya esta vacio, manda el primero (si se
+; vacio justo despues de prenderla, la interrupcion pendiente se borra al
+; escribir el dato)
+tx_kick:
+        ld (iy+TT_ACT),1
+        ld a,2
+        call tx_int
+        in a,(c)
+        bit 2,a
+        ret z                   ; lleno: la interrupcion llega cuando se vacie
+        jr tx_next
 
 ; tty_resume: IY = puerto (TTY0/TTY1), parado con ^S: sigue (con DI)
 tty_resume:
@@ -1576,11 +1624,10 @@ tty_resume:
         ld a,(iy+TT_TXT)
         cp (iy+TT_TXH)
         ret z
-        ld (iy+TT_ACT),1
         push bc
         push de
         push hl
-        call tty_txisr
+        call tx_kick
         pop hl
         pop de
         pop bc
@@ -1594,12 +1641,20 @@ tty_putc_phys:
         ld a,(iy+TT_ACT)
         or a
         jr nz,.q
-        ld (iy+TT_ACT),1
-        ld a,c
-        ld c,(iy+TT_DATA)
+        ld a,c                  ; directa, si el transmisor esta libre
+        ld c,(iy+TT_CTL)
+        push af
+        in a,(c)
+        bit 2,a
+        jr z,.full
+        pop af
+        dec c
+        dec c
         out (c),a
         ei
         ret
+.full:  pop af                  ; ocupado: al anillo, con la interrupcion
+        ld c,a
 .q:     ld a,(iy+TT_TXH)
         inc a
         cp (iy+TT_TXT)
@@ -1624,7 +1679,15 @@ tty_putc_phys:
         ld (iy+TT_TXH),a
         ld h,(iy+TT_TXB)
         ld (hl),c
-        ei
+        ld a,(iy+TT_ACT)        ; sin la interrupcion prendida (y sin ^S): se prende
+        or a
+        jr nz,.x
+        bit 2,(iy+TT_FLG)
+        jr nz,.x
+        push bc
+        call tx_kick
+        pop bc
+.x:     ei
         ret
 
 ; tty_avail: IY = consola -> Z si no hay nada
@@ -1968,8 +2031,47 @@ farret: ld (FA),a               ; (sin tocar las banderas)
         pop hl
         ld a,(FA)
         ret
+
+; kcopy: A = pagina para la ventana 0, HL -> DE, BC bytes (> 0). Vive en KD
+; porque cambia la ventana 0 (la del codigo del nucleo). Con CURW0 puesto,
+; una interrupcion en medio la vuelve a dejar (isr_c). La usa copy_x para
+; copiar entre el nucleo (ventana 1 o 2) y el programa sin tocar la ventana 2
+kcopy:  ld (CURW0),a
+        out (PG0),a
+        ld a,c
+        and 15
+        jr z,.blk
+.one:   ldi
+        ld a,c
+        and 15
+        jr nz,.one
+.blk:   ld a,b
+        or c
+        jr z,.fin
+.b16:   ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        ldi
+        jp pe,.b16
+.fin:   ld a,(KCPG)
+        ld (CURW0),a
+        out (PG0),a
+        ret
         ENT
 tramp_len equ $-tramp_img
+        ASSERT TRAMP+tramp_len <= TRAMP2
 
 kend:
         ASSERT kend <= 4000h
@@ -1995,6 +2097,7 @@ p2beg:
         include "devin.asm"
         include "passwd.asm"
         include "bios3.asm"
+        include "sdinit.asm"
 shim_img:                       ; la plantilla del puente: 1024 bytes, aqui
         ENT
         include "shim.asm"

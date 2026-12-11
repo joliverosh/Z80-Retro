@@ -101,8 +101,13 @@ x_vcdraw:
         pop af
         ret
 
-; vd_row: C = linea -> HL
-vd_row: ld l,c
+; vd_row: C = fila -> HL (la pantalla es un anillo: ver VS_TOP en vcs.asm)
+vd_row: ld a,c
+        add a,(ix+VS_TOP)
+        cp 24
+        jr c,.r
+        sub 24
+.r:     ld l,a
         ld h,0
         add hl,hl
         add hl,hl

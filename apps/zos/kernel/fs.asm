@@ -92,120 +92,11 @@ sd_cmd: push bc
 .ok:    pop bc
         ret
 
-sd_arg0:
-        ld hl,0
-        ld (SDLBA),hl
-        ld (SDLBA+2),hl
-        ret
 
-; sd_init: A = tarjeta. Carry si no hay o no responde
+; sd_init: A = tarjeta. Carry si no hay o no responde. En la segunda pagina
+; (sdinit.asm): solo se usa al arrancar y al poner o reintentar una tarjeta
 sd_init:
-        ld c,a
-        ld b,0
-        ld hl,SDOK
-        add hl,bc
-        ld (hl),0
-        ; esta puesta?
-        in a,(IN64)
-        bit 0,c
-        jr nz,.c1
-        and 08h
-        jr .cp
-.c1:    and 10h
-.cp:    scf
-        ret z
-        push bc
-        call sd_desel
-        ld b,10
-.idle:  call spi_rx             ; 80 relojes sin CS
-        djnz .idle
-        pop bc
-        ld a,c
-        call sd_sel
-        ld b,20
-.c0:    call sd_arg0
-        xor a
-        call sd_cmd
-        cp 1
-        jr z,.c8
-        djnz .c0
-        jp .fail
-.c8:    ld hl,01AAh
-        ld (SDLBA),hl
-        ld hl,0
-        ld (SDLBA+2),hl
-        ld a,8
-        call sd_cmd
-        ld e,0                  ; v1
-        cp 1
-        jr nz,.a41
-        call spi_rx
-        call spi_rx
-        call spi_rx
-        call spi_rx
-        cp 0AAh
-        jr nz,.a41
-        ld e,40h                ; v2: pide HCS
-.a41:   ld hl,0
-        ld (SDLBA),hl
-        ld h,e
-        ld (SDLBA+2),hl         ; bit 30
-        ld hl,3000              ; reintentos (~1 s)
-.alp:   push hl
-        ld a,55
-        call sd_cmd
-        ld a,41
-        call sd_cmd
-        pop hl
-        or a
-        jr z,.rdy
-        dec hl
-        ld a,h
-        or l
-        jr nz,.alp
-        jr .fail
-.rdy:   ld b,0
-        ld a,e
-        or a
-        jr z,.blk
-        call sd_arg0
-        ld a,58
-        call sd_cmd
-        or a
-        jr nz,.blk
-        call spi_rx
-        ld b,a                  ; OCR[31:24]
-        call spi_rx
-        call spi_rx
-        call spi_rx
-        ld a,b
-        and 40h                 ; CCS
-        ld b,a
-.blk:   ld a,b
-        or a
-        jr nz,.hc
-        ld hl,512
-        ld (SDLBA),hl
-        ld hl,0
-        ld (SDLBA+2),hl
-        ld a,16
-        call sd_cmd
-.hc:    push bc
-        call sd_desel
-        pop bc
-        ld a,c
-        ld hl,SDHC
-        ld e,c
-        ld d,0
-        add hl,de
-        ld (hl),b
-        ld hl,SDOK
-        add hl,de
-        ld (hl),1
-        or a
-        ret
-.fail:  call sd_desel
-        scf
+        FAR2 x_sdinit
         ret
 
 ; sd_addr: C = tarjeta, SDLBA = bloque -> SDLBA = direccion que pide la tarjeta
@@ -2391,12 +2282,17 @@ f_rd:   call lrec_calc
         call rec_ptr
         ld a,0FFh
         ret c
+        ld a,(RDKEEP)           ; el cargador mira el registro en RECBUF
+        or a
+        jr z,.dir
+        xor a
+        ld (RDKEEP),a
         ld de,RECBUF
-        call ldi128             ; (LDI desenrollado: 16 ciclos por byte, no 21)
-        ld ix,(CURP)
-        ld e,(ix+P_DMA)
-        ld d,(ix+P_DMA+1)
+        call ldi128
         ld hl,RECBUF
+.dir:   ld ix,(CURP)            ; de la cache al DMA, directo (copy_x por la
+        ld e,(ix+P_DMA)         ; ventana 0)
+        ld d,(ix+P_DMA+1)
         ld bc,128
         call copy_out
         xor a
@@ -2451,15 +2347,6 @@ f_wr:   call lrec_calc
 .have:  call blk_bad            ; un bloque del FCB que no es de datos de la unidad
         ld a,0FFh
         ret c
-        push de
-        ; del DMA al registro de paso
-        ld ix,(CURP)
-        ld e,(ix+P_DMA)
-        ld d,(ix+P_DMA+1)
-        ld hl,RECBUF
-        ld bc,128
-        call copy_in
-        pop de
         ; si el bloque es nuevo y es el primer registro de un bloque de 512,
         ; no hace falta leerlo de la tarjeta (solo escritura secuencial)
         ld b,0
@@ -2488,9 +2375,13 @@ f_wr:   call lrec_calc
         call rec_ptr
         ld a,0FFh
         ret c
-        ex de,hl
-        ld hl,RECBUF
-        call ldi128             ; (LDI desenrollado: 16 ciclos por byte, no 21)
+        push ix                 ; del DMA directo al registro en la cache
+        ld ix,(CURP)
+        ld e,(ix+P_DMA)
+        ld d,(ix+P_DMA+1)
+        ld bc,128
+        call copy_in
+        pop ix
         call dirty_ix           ; sucio
         ; RC
         ld a,(KFCB+32)
