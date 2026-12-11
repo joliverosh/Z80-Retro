@@ -45,7 +45,9 @@ SPIL    EQU     68h             ; SPI: dato con el reloj en bajo
 SPIH    EQU     69h             ;      y en alto
 SPIIN   EQU     64h             ; MISO en el bit 0
 SPICS   EQU     64h             ; seleccion de la tarjeta
-CSOFF   EQU     01h
+CSOFF   EQU     03h             ; (bit 1 = SDA del I2C en alto: el puerto 64h
+                                ; es el mismo; con 01h cada acceso a la SD
+                                ; dejaba SDA en bajo y el DS1307 veia STARTs)
 ZIOS    EQU     0FE00h          ; entrada al API de ZIOS desde la aplicacion
 
 VQ      EQU     0FFD5h          ; caracteres de la consola que se ve que faltan pasar a
@@ -1154,9 +1156,9 @@ SDSEL:  XOR     A
         OUT     (SPIL),A
         LD      A,(DSKC)
         OR      A
-        LD      A,05h
+        LD      A,07h           ; CS de la SD 0, con SDA en alto (ver CSOFF)
         JR      Z,SDS1
-        LD      A,09h
+        LD      A,0Bh           ; CS de la SD 1, con SDA en alto
 SDS1:   OUT     (SPICS),A
         RET
 SDEND:  XOR     A
