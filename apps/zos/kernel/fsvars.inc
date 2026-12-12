@@ -19,6 +19,14 @@ SDRD    equ TRAMP2-16           ; bloques leidos de la SD (desde la ultima cstat
 SDWR    equ TRAMP2-12           ; bloques escritos
 SDTOK   equ TRAMP2-8            ; vueltas esperando el FEh de cada lectura
 SDBSY   equ TRAMP2-4            ; vueltas esperando que la tarjeta termine de grabar
+; c_run (bdos.asm): de trabajo, solo hasta que entra al bucle (no duerme antes)
+CRDL    equ TRAMP2-20           ; delimitador
+CRSC    equ TRAMP2-19           ; VCPG si va a la pantalla virtual, si no 0
+CRPH    equ TRAMP2-18           ; 0 no sale, 1 a TTY0, 2 a la consola misma
+CRVC    equ TRAMP2-17           ; numero de la consola virtual
+RFLBA   equ TRAMP2-24           ; flush.asm: el bloque (3 bytes)
+RFDEV   equ TRAMP2-25           ; la tarjeta
+RFKW2   equ TRAMP2-26           ; la ventana 2 de antes
         VAR DRVT, 128           ; 16 unidades x 8
         VAR ALVOWN, NALV        ; unidad de cada vector de asignacion (FF libre)
         VAR ALVRR, 1

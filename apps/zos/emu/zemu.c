@@ -84,6 +84,10 @@ static void sd_cmd(sd_t *s) {
     uint32_t blk = s->ccs ? arg : arg / 512;
     if ((long)blk >= s->nblk) { sd_q(s, 0x40); break; }
     s->waddr = blk; s->wrstate = 1; s->wrn = 0; sd_q(s, 0); break; }
+  case 25: {                               /* varios bloques: FC datos ... FD */
+    uint32_t blk = s->ccs ? arg : arg / 512;
+    if ((long)blk >= s->nblk) { sd_q(s, 0x40); break; }
+    s->waddr = blk; s->wrstate = 3; s->wrn = 0; sd_q(s, 0); break; }
   default: sd_q(s, 0x04); break;
   }
 }
@@ -95,6 +99,15 @@ static void sd_byte(sd_t *s, uint8_t b) {   /* byte recibido; prepara el siguien
     if (s->wrn == 514) {
       fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f);
       s->wrstate = 0; s->rn = s->rp = 0; sd_q(s, 0xe5); sd_q(s, 0); sd_q(s, 0); sd_q(s, 0xff);
+    }
+  } else if (s->wrstate == 3) {            /* CMD25: FC = otro bloque, FD = fin */
+    if (b == 0xfc) { s->wrstate = 4; s->wrn = 0; }
+    else if (b == 0xfd) { s->wrstate = 0; s->rn = s->rp = 0; sd_q(s, 0xff); sd_q(s, 0); sd_q(s, 0); sd_q(s, 0xff); }
+  } else if (s->wrstate == 4) {
+    s->wbuf[s->wrn++] = b;
+    if (s->wrn == 514) {
+      if ((long)s->waddr < s->nblk) { fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f); }
+      s->waddr++; s->wrstate = 3; s->rn = s->rp = 0; sd_q(s, 0xe5); sd_q(s, 0); sd_q(s, 0); sd_q(s, 0xff);
     }
   } else if (s->cmdn == 0 && (b & 0xc0) == 0x40) { s->cmd[0] = b; s->cmdn = 1; }
   else if (s->cmdn > 0) { s->cmd[s->cmdn++] = b; if (s->cmdn == 6) { s->cmdn = 0; sd_cmd(s); } }

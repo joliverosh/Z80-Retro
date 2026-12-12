@@ -377,104 +377,8 @@ set_pname:
 ; ============================================================================
 ;  memoria
 ; ============================================================================
-; mem_probe: marca la RAM de la placa (20h-3Fh) y busca RAM de expansion (40h-FFh)
-mem_probe:
-        ld hl,PGOWN
-        ld b,0
-.f:     ld (hl),0FFh
-        inc hl
-        djnz .f
-        ; etiqueta en el byte 0 de cada pagina candidata, de FFh a 20h: en la
-        ; placa (BA21SEL en MREQ) las paginas 80h-BFh son las mismas 00h-3Fh;
-        ; de arriba hacia abajo, las de la placa se escriben al final y ganan
-        ld b,0FFh
-.t:     ld a,b                  ; 80h-9Fh son la flash: no se escribe
-        and 0E0h
-        cp 80h
-        jr z,.tn
-        call .skip
-        jr z,.tn
-        ld a,b
-        out (PG2),a
-        ld (8000h),a
-        cpl
-        ld (8001h),a
-.tn:    dec b
-        ld a,b
-        cp RAM0-1
-        jr nz,.t
-        ; verifica en orden: la primera que falla termina la RAM
-        ld b,RAM0
-.v:     call .skip
-        jr z,.vok
-        ld a,b
-        out (PG2),a
-        ld a,(8000h)
-        cp b
-        jr nz,.end
-        ld a,(8001h)
-        cpl
-        cp b
-        jr nz,.end
-.vok:   ld e,b
-        ld d,0
-        ld hl,PGOWN
-        add hl,de
-        ld (hl),0
-        inc b
-        jr nz,.v
-.end:   dec b
-        ld a,b
-        ld (MAXPG),a
-        ld a,NOPAGE
-        out (PG2),a
-        ld (KW2),a
-        ld hl,PGOWN+KDPG
-        ld (hl),1
-        inc hl
-        ld (hl),1               ; P0TOP
-        ld a,(FROMSYS)          ; las paginas de ZOS.SYS
-        or a
-        jr z,.cf
-        ld a,(KCPG)
-        ld e,a
-        ld d,0
-        ld hl,PGOWN
-        add hl,de
-        ld (hl),1
-        ld a,(SHPG)
-        ld e,a
-        ld hl,PGOWN
-        add hl,de
-        ld (hl),1
-        ld a,(KCPG2)
-        ld e,a
-        ld hl,PGOWN
-        add hl,de
-        ld (hl),1
-.cf:    ; cuenta las libres
-        call count_free
-        ret
-; .skip: Z si la pagina B es de ZOS.SYS (no se prueba: tiene codigo), o
-; su copia en 80h-BFh (B and 7Fh)
-.skip:  ld a,(FROMSYS)
-        or a
-        jr z,.nz
-        push bc
-        ld a,b
-        and 7Fh
-        ld b,a
-        ld a,(KCPG)
-        cp b
-        jr z,.sk
-        ld a,(KCPG2)
-        cp b
-        jr z,.sk
-        ld a,(SHPG)
-        cp b
-.sk:    pop bc
-        ret
-.nz:    or 1
+mem_probe:                      ; en la segunda pagina (mover.asm)
+        FAR2 x_memprobe
         ret
 
 count_free:
@@ -641,6 +545,24 @@ k_retcheck:
 ; k_sysexit: al volver de una llamada al sistema (no desde una interrupcion):
 ; tarjetas cambiadas, escritura diferida, errores de disco, y k_retcheck
 k_sysexit:
+        push hl                 ; lo comun: nada que hacer (1.0.4). Se miran
+        push af                 ; los cinco motivos de una vez; si hay alguno,
+        ld a,(CARDCHG)          ; el camino de siempre
+        ld hl,DIRTYN
+        or (hl)
+        ld hl,IOERR
+        or (hl)
+        ld hl,RESCHED
+        or (hl)
+        jr nz,.slow
+        ld ix,(CURP)
+        bit PF_KILL,(ix+P_FLAGS)
+        jr nz,.slow
+        pop af
+        pop hl
+        ret
+.slow:  pop af
+        pop hl
         push hl
         push de
         push af
@@ -2071,7 +1993,7 @@ kcopy:  ld (CURW0),a
         ret
         ENT
 tramp_len equ $-tramp_img
-        ASSERT TRAMP+tramp_len <= SDRD
+        ASSERT TRAMP+tramp_len <= RFKW2
 
 kend:
         ASSERT kend <= 4000h
@@ -2099,6 +2021,8 @@ p2beg:
         include "bios3.asm"
         include "sdinit.asm"
         include "parse.asm"
+        include "mover.asm"
+        include "flush.asm"
 shim_img:                       ; la plantilla del puente: 1024 bytes, aqui
         ENT
         include "shim.asm"

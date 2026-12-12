@@ -1,8 +1,32 @@
-# ZOS 1.0.3 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0.4 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
+
+- **1.0.4 (11-dic-2026): la consola de a tramos, las escrituras con CMD25 y menos trabajo por llamada.** Probada solo en zemu, como la 1.0.2 y la 1.0.3.
+  - **`c_run`: la salida de la consola de a tramos.** Los imprimibles seguidos (20h–7Eh) van de una vez: cada uno a la pantalla de la consola virtual y, si se ve, al puerto de la SIO esperando RR0, sin pasar por `c_out`, `tty_putc` y `vc_scr` por carácter. Lo que no es imprimible, el fin de línea (columna 80), una secuencia ESC a medias, `^P`, la salida redirigida, DEVICE, el aviso del shell o el anillo de la SIO con algo (`^S` o el transmisor atrasado) cortan el tramo y siguen por el camino de siempre. Los alternos son del programa: `c_run` los guarda y los usa como contadores. La usan la BDOS 9, la BDOS 111 (`c3_pblock`), el servicio 46 de ZIOS (`c_obk`) y `TYPE` del shell (los imprimibles seguidos con la BDOS 111; tabuladores, CR, LF y la paginación con la BDOS 2). La BDOS 2 sigue de a uno: preparar un tramo cuesta más que un carácter.
+  - **`k_sysexit` mira de una vez si hay algo que hacer** (tarjeta cambiada, escritura pendiente, error de disco, RESCHED, PF_KILL) y si no vuelve en unos 170 ciclos; antes llamaba a `card_check`, `sync_due` y `k_retcheck` en cada llamada al sistema.
+  - **Las escrituras de la caché en tramos con CMD25** (`flush.asm`, segunda página). `slot_flush` busca las ranuras sucias de los bloques de antes y de después en la misma tarjeta (un archivo que se escribe de seguido ocupa bloques seguidos) y las manda con una sola CMD25 (`FCh` y los datos por bloque, `FDh` al final), hasta 64 bloques por orden. Un bloque solo, una tarjeta sin iniciar o una CMD25 que falla van como antes por `sd_wr` (CMD24, con su reintento y su aviso). En zemu, `COPY` de 64 KB y `WRTEST` (64 KB, 4 veces) dejan 64 CMD24 y 26 CMD25 con 768 bloques, en vez de 834 CMD24. zemu no modela lo que tarda la tarjeta en grabar, así que la ganancia que muestra es poca; con una espera inventada de unos 3 ms por CMD24 y 0,3 ms por bloque de CMD25 (`BSY1=60 BSYM=6` en el zemu de pruebas), `WRTEST` pasa de 15,6 a 13,2 s. En la placa, `MEM` antes y después de una copia grande dice cuánto se espera ahora (`waits` de los escritos). zemu entiende CMD25.
+  - **Las copias entre el núcleo y el programa sin pasar por variables** cuando no cruzan de página (`cpxf`): cada registro y cada FCB, unos 250 ciclos menos por copia.
+  - Para hacer lugar en la página 0: `mem_probe`, `card_gone` y la BDOS de MOUNT (`n_mount`) pasaron a la segunda página (`mover.asm`), y el cuerpo de `slot_flush` a `flush.asm`. Quedan 30 bytes libres en la página 0.
+  - Arreglo de zemu: la CMD25 (antes la rechazaba).
+  - Lo que se probó y no se hizo: **leer adelantado** (pedir el bloque siguiente mientras nadie usa la CPU) no gana nada aquí, porque el SPI es por software: leer un bloque es la CPU moviendo bits (45 ciclos por bit), y adelantarlo cuesta lo mismo que leerlo después. **Copiar menos del FCB** a la vuelta tampoco es seguro: al pasar de extensión, `f_open2` copia la entrada del directorio entera (con los atributos de f1–t3) en el FCB.
+
+  | zemu, 7,3728 MHz | 1.0.3 | 1.0.4 |
+  |---|---|---|
+  | 64 000 caracteres con la BDOS 2 | 20,3 s | 19,0 s |
+  | 64 000 caracteres con la BDOS 9 | 13,1 s | 7,8 s (el puerto a 115200 pone el piso en 5,6 s) |
+  | `TYPE` de 64 KB | 26,6 s | 13,3 s |
+  | `CAT` de 64 KB (H:, servicio 46) | 18,2 s | 12,3 s |
+  | `A:CAT` de 64 KB (cpmc, BDOS 2) | 24,6 s | 23,2 s |
+  | BENCH: consola | 2744 car/s | 2914 car/s |
+  | BENCH: leer 64 KB / de a 1 KB | 76,8 / 76,8 KB/s | 80,8 / 82,5 KB/s |
+  | BENCH: escribir 64 KB | 19,5 KB/s | 20,1 KB/s |
+  | Leer 64 KB 8 veces de a 128 (BDOS 20; la primera de la SD) | 9,3 s | 8,8 s |
+  | Escribir 64 KB 4 veces de a 128 (BDOS 21) | 13,3 s | 12,8 s |
+
+  La regresión, `t_fs`, `t_redir`, `t_ext`, `t_vc`…`t_vc4` y los `tests/*.sh` dan lo mismo que con la 1.0.3, salvo la hora (`sdfail.sh` cuenta un aviso de error menos, según cuándo cae el reintento). `TYPE` de 64 KB da el archivo idéntico; `VCTEST` y el cambio de consola con CO9 escribiendo en segundo plano dan la misma pantalla; `CMTEST P` con `^S`/`^Q` igual. Los archivos escritos con CMD25 (COPY de 64 KB, dos veces, y WRTEST) se leen idénticos desde la imagen. `tests/xfer.sh` (XMODEM y YMODEM con lrzsz) también da lo mismo, y LARGA10 corre 40 minutos emulados sin errores (CHKDSK sin errores).
 
 - **1.0.3 (10-dic-2026): la SD se lee más rápido, y MEM dice cuánto se espera a la tarjeta.** Probada solo en zemu, como la 1.0.2.
   - **`sd_read` con 45 ciclos por bit en vez de 49** (`SPIRF`): después de `IN` y `RRA`, el bit 0 de A es SDA (bit 1 del puerto 64h), que con `LATCH_IDLE` está en 1, así que A sirve tal cual de MOSI = 1 para el bit siguiente y sobra el `LD A,D`. Solo si SDA está alto al empezar el bloque; si no, el bucle de antes. En zemu, la primera pasada de 64 KB (de la SD) baja de unos 3,6 a 3,3 s.

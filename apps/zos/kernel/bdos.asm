@@ -300,12 +300,12 @@ copy_outk:
 copy_in:
         ld a,1
 copy_x: ld (CDIR),a
+        ld a,h                  ; del lado del nucleo, en la ventana 1 o 2: la
+        cp 40h                  ; pagina del programa va a la ventana 0, con
+        jr nc,cpxf              ; kcopy (en KD); la ventana 2 no se toca
         ld (UADDR),de
         ld (KADDR),hl
         ld (CLEN),bc
-        ld a,h                  ; del lado del nucleo, en la ventana 1 o 2: la
-        cp 40h                  ; pagina del programa va a la ventana 0, con
-        jr nc,cpx0              ; kcopy (en KD); la ventana 2 no se toca
 .l:     ld hl,(CLEN)
         ld a,h
         or l
@@ -337,6 +337,55 @@ copy_x: ld (CDIR),a
         call fldir
         ld (KADDR),de
         jr .l
+
+; cpxf: lo de cpx0 cuando el lado del programa no cruza de pagina (lo comun:
+; un registro, un FCB), sin pasar por las variables (1.0.4)
+cpxf:   ld a,b
+        or c
+        ret z
+        push hl
+        ld a,d
+        and 3Fh
+        ld h,a
+        ld l,e
+        add hl,bc               ; donde termina, dentro de la pagina
+        jr c,.split
+        ld a,h
+        cp 40h
+        jr c,.one
+        jr nz,.split
+        ld a,l
+        or a
+        jr nz,.split
+.one:   ld a,d                  ; la pagina del programa
+        rlca
+        rlca
+        and 3
+        ld hl,(XMAP)
+        add a,l
+        ld l,a
+        jr nc,$+3
+        inc h
+        ld a,(hl)
+        res 7,d                 ; DE = en la ventana 0
+        res 6,d
+        pop hl
+        push af
+        ld a,(CDIR)
+        or a
+        jr z,.out
+        ex de,hl                ; del programa al nucleo
+.out:   pop af
+        call kcopy
+        xor a                   ; (como cpx0 al terminar)
+        ld h,a
+        ld l,a
+        ret
+.split: pop hl
+        ld (UADDR),de
+        ld (KADDR),hl
+        ld (CLEN),bc
+        jr cpx0
 
 ; cpx0: copy_x por la ventana 0 (desde la 1.0.2). El lado del nucleo puede
 ; estar en la ventana 2 (una ranura de la cache): los registros van directo
@@ -542,7 +591,7 @@ c_out:  ld ix,(CURP)
         pop bc
 .np:    pop af
         bit PF_DEV,(ix+P_FLAGS)
-        jr nz,c_outv            ; DEVICE CONOUT: a otros dispositivos
+        jp nz,c_outv            ; DEVICE CONOUT: a otros dispositivos
         jr c_outy
 c_outc: push af
         call cur_tty
@@ -579,6 +628,247 @@ c_outy: cp 9
         ld a,(iy+TT_COL)
         and 7
         jr nz,.tab
+        ret
+
+; ---------------------------------------------------------------------------
+; c_run: el camino rapido de la consola (1.0.4), para un tramo de caracteres
+; imprimibles (20h-7Eh) seguidos. Entra con HL = el texto en la ventana 2 (la
+; pagina del programa, que es KW2), BC = lo que queda de esa pagina, DE =
+; cuantos como mucho y A = delimitador (BDOS 9; con DE contado, uno que no
+; sea imprimible). Saca los que puede y devuelve HL, BC y DE adelantados; el
+; primero que no saco (control, delimitador, fin de linea de la pantalla,
+; ^S, el anillo de tx ocupado...) queda para c_out. Si no se puede usar
+; (salida a un archivo, ^P, DEVICE, otro programa en primer plano, una
+; secuencia ESC a medias, redibujando), no saca ninguno.
+; Por caracter: la pantalla virtual (VCPG en la ventana 2 con OUT directo,
+; sin tocar KW2) y la SIO esperando en RR0 sin interrupcion (lo mismo que
+; tardaria la interrupcion): unos 400 ciclos en vez de unos 1400.
+; Usa y respeta los registros alternos (los del programa)
+c_run:  ld (CRDL),a
+        ld ix,(CURP)
+        bit 0,(ix+P_RDF)        ; a un archivo
+        ret nz
+        bit PF_DEV,(ix+P_FLAGS)
+        ret nz
+        push hl
+        call cur_tty            ; IY = la consola del proceso
+        pop hl
+        ld a,(iy+TT_FLG)
+        and 28h                 ; ^P (bit 3) o el aviso de primer plano (bit 5)
+        ret nz
+        xor a
+        ld (CRSC),a             ; sin pantalla
+        ld a,2
+        ld (CRPH),a             ; 2: al puerto de IY
+        ld a,(iy+TT_VC)
+        or a
+        jr z,.go
+        ld a,(VCPG)
+        or a
+        jr z,.go
+        ; consola virtual: ESC a medias o redibujando -> c_out
+        ld a,(VCBUSY)
+        or a
+        ret nz
+        ld a,(iy+TT_VC)
+        dec a
+        ld (CRVC),a             ; el numero de la consola
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld ixl,a
+        ld ixh,0A0h
+        ld a,(VCPG)
+        out (PG2),a
+        ld a,(ix+VS_EST)
+        ld (CRSC),a
+        ld a,(KW2)
+        out (PG2),a
+        ld a,(CRSC)
+        or a
+        ret nz
+        ld a,(CRVC)
+        push hl
+        ld hl,VCVIS
+        cp (hl)
+        pop hl
+        ld a,1
+        jr z,.vis
+        xor a
+.vis:   ld (CRPH),a             ; 1: a TTY0 (se ve); 0: no sale
+        push ix
+        ld ix,(CURP)
+        bit PF_BIN,(ix+P_FLAGS)
+        pop ix
+        jr nz,.go
+        ld a,(VCPG)
+        ld (CRSC),a
+.go:    exx                     ; los alternos del programa
+        push bc
+        push de
+        push hl
+        exx
+        push bc                 ; lo que queda de la pagina -> BC'
+        push de                 ; los que quedan -> DE'
+        exx
+        pop de
+        pop bc
+        ld a,(KW2)
+        ld l,a                  ; L' = la pagina del texto
+        exx
+        ld a,(CRSC)
+        ld e,a                  ; E = VCPG o 0
+        ld a,(CRPH)
+        ld b,a                  ; B = 0, 1 (TTY0) o 2 (IY)
+        ld a,(CRDL)
+        ld d,a                  ; D = delimitador
+        ; ---- por caracter
+.lp:    ld a,(hl)
+        cp d
+        jp z,.fin
+        cp 20h
+        jp c,.fin
+        cp 7Fh
+        jp nc,.fin
+        ld c,a
+        ; la pantalla
+        ld a,e
+        or a
+        jr z,.ns
+        out (PG2),a
+        ld a,(ix+VS_COL)
+        cp 80
+        jr nc,.full             ; fin de linea: c_out
+        push hl
+        add a,(ix+VS_LPL)
+        ld l,a
+        ld a,(ix+VS_LPH)
+        adc a,0
+        ld h,a
+        ld (hl),c
+        inc (ix+VS_COL)
+        pop hl
+        exx
+        ld a,l
+        exx
+        out (PG2),a
+.ns:    inc (iy+TT_COL)
+        ld (iy+TT_NL),0
+        ; la SIO
+        ld a,b
+        or a
+        jr z,.nx
+        push iy
+        dec a
+        jr nz,.self
+        ld iy,TTY0
+.self:  ld a,(iy+TT_ACT)        ; el anillo se esta vaciando: en orden, por el
+        or a                    ; camino de siempre
+        jr nz,.ring
+        push bc
+        ld b,c
+        ld c,(iy+TT_CTL)
+.sp:    bit 2,(iy+TT_FLG)       ; ^S
+        jr nz,.ring0
+        in a,(c)                ; RR0 bit 2: el transmisor libre
+        bit 2,a
+        jr z,.sp
+        dec c
+        dec c
+        out (c),b
+        pop bc
+        pop iy
+.nx:    inc hl                  ; el siguiente
+        exx
+        dec bc
+        dec de
+        ld a,b
+        or c
+        jr z,.fx
+        ld a,d
+        or e
+        exx
+        jr nz,.lp
+        jr .fin
+.fx:    exx
+        jr .fin
+.full:  exx                     ; la pagina del programa de nuevo
+        ld a,l
+        exx
+        out (PG2),a
+        jr .fin
+.ring0: pop bc                  ; (^S o el anillo: se manda por tty_putc_phys,
+.ring:                          ; que espera o lo encola, y se termina el tramo)
+        push bc
+        push de
+        push hl
+        call tty_putc_phys
+        pop hl
+        pop de
+        pop bc
+        pop iy
+        inc hl
+        exx
+        dec bc
+        dec de
+        exx
+.fin:   exx                     ; BC y DE de vuelta, y los alternos del programa
+        push bc
+        push de
+        exx
+        pop de
+        pop bc
+        exx
+        pop hl
+        pop de
+        pop bc
+        exx
+        ret
+
+; c_obk: TMPW = la direccion en el programa, MSDMA = cuantos (> 0). Los
+; imprimibles seguidos van por c_run (de a tramos, 1.0.4); los demas de a
+; uno, con c_rawout si A = 0 (servicio 46 de ZIOS) o con c_out si A = 1
+; (BDOS 111). Si duerme (el anillo lleno), las llamadas de otros procesos
+; usan TMPW y MSDMA: sleep los guarda. Devuelve A = 0
+c_obk:  push af
+.r:     ld de,(TMPW)
+        call umap               ; HL = en la ventana 2, BC = lo que queda de la pagina
+        ld de,(MSDMA)
+        xor a                   ; (sin delimitador: 0 no es imprimible)
+        call c_run
+        ld hl,(MSDMA)
+        ld (MSDMA),de
+        or a
+        sbc hl,de               ; cuantos saco
+        ld de,(TMPW)
+        add hl,de
+        ld (TMPW),hl
+        ld hl,(MSDMA)
+        ld a,h
+        or l
+        jr z,.x
+        ld de,(TMPW)
+        call ufetch
+        inc de
+        ld (TMPW),de
+        ld c,a
+        pop af
+        push af
+        or a
+        ld a,c
+        jr nz,.ck
+        call c_rawout
+        jr .nx
+.ck:    call c_out
+.nx:    ld hl,(MSDMA)
+        dec hl
+        ld (MSDMA),hl
+        ld a,h
+        or l
+        jr nz,.r
+.x:     pop af
+        xor a
         ret
 
 ; c_outv: A = caracter a los dispositivos de COVEC (x_devout)
@@ -704,7 +994,27 @@ b_print:
         call umap               ; HL = en la ventana 2, BC = lo que queda de la pagina
         pop de
         pop af
-.l:     cp (hl)
+.l:     push af                 ; un tramo por el camino rapido (c_run)
+        push de                 ; la direccion en el programa
+        push bc
+        ld de,0FFFFh
+        call c_run
+        ex de,hl                ; DE = el puntero
+        pop hl
+        or a
+        sbc hl,bc               ; HL = cuantos saco
+        ex de,hl
+        ex (sp),hl
+        add hl,de
+        ex de,hl                ; DE = la direccion, adelantada
+        pop hl
+        pop af
+        push af
+        ld a,b
+        or c
+        jr z,.np                ; se acabo la pagina
+        pop af
+        cp (hl)
         jr z,.e
         push af                 ; el delimitador
         push bc
@@ -2222,58 +2532,8 @@ n_settime:
         ret
 
 ; 89h mount: DMA = {unidad, tipo (0 nada, 1 SD), tarjeta, disco (2 bytes)}
-n_mount:
-        ld ix,(CURP)
-        ld e,(ix+P_DMA)
-        ld d,(ix+P_DMA+1)
-        ld hl,RECBUF
-        ld bc,5
-        call copy_in
-        call cache_sync
-        ld a,(RECBUF)
-        and 0Fh
-        push af
-        call unlog_drv
-        pop af
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,DRVT
-        add hl,de
-        push hl
-        pop iy
-        ld a,(RECBUF+1)
-        ld (iy+DT_TYPE),a
-        ld a,(RECBUF+2)
-        ld (iy+DT_DEV),a
-        ld (iy+DT_FLG),0
-        ; base = disco << 13
-        ld hl,(RECBUF+3)
-        ld (iy+DT_BASE),0
-        ld a,l
-        rlca
-        rlca
-        rlca
-        rlca
-        rlca
-        ld c,a
-        and 0E0h
-        ld (iy+DT_BASE+1),a
-        ld a,c
-        and 1Fh
-        ld c,a
-        ld a,h
-        rlca
-        rlca
-        rlca
-        rlca
-        rlca
-        and 0E0h
-        or c
-        ld (iy+DT_BASE+2),a
-        ld hl,0
+n_mount:                      ; en la segunda pagina (mover.asm)
+        FAR2 x_mount
         ret
 
 ; 8Ah drvinfo: E = unidad -> 8 bytes de la tabla al DMA
@@ -2477,25 +2737,13 @@ k_zios: ld (TMPW),hl
         jr z,.ob
         ld a,0FFh
         jp .ret
-.ob:    ; 46: DE caracteres desde HL, a la consola (o al archivo). De a
-        ; uno desde la memoria del programa: si c_rawout duerme (anillo lleno),
-        ; las llamadas de otros procesos usan RECBUF (sleep guarda TMPW y MSDMA)
+.ob:    ; 46: DE caracteres desde HL, a la consola (o al archivo): c_obk
         ld a,d
         or e
         jp z,.ret               ; (A = 0: existe)
         ld (MSDMA),de           ; lo que falta
-.obl:   ld de,(TMPW)
-        call ufetch
-        inc de
-        ld (TMPW),de
-        call c_rawout
-        ld hl,(MSDMA)
-        dec hl
-        ld (MSDMA),hl
-        ld a,h
-        or l
-        jr nz,.obl
-        xor a
+        xor a                   ; los que no son imprimibles, con c_rawout
+        call c_obk
         jr .ret
 .tx:    ld a,e
         call c_rawout

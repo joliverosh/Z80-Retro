@@ -709,32 +709,13 @@ victim: ld a,(CNPG)
         res 5,(ix+3)
         jr .l
 
-; slot_flush: IX = ranura; si esta sucia la escribe en la tarjeta
+; slot_flush: IX = ranura; si esta sucia la escribe en la tarjeta, con las
+; sucias de los bloques vecinos en una sola CMD25 (flush.asm, 1.0.4)
 slot_flush:
         bit 6,(ix+3)
         ret z
-        res 6,(ix+3)
-        ld a,(KW2)
-        push af
-        call slot_map
-        ld a,(ix+0)
-        ld (SDLBA),a
-        ld a,(ix+1)
-        ld (SDLBA+1),a
-        ld a,(ix+2)
-        ld (SDLBA+2),a
-        xor a
-        ld (SDLBA+3),a
-        ld a,(ix+3)
-        and 3
-        ld c,a
-        call sd_wr
-        jr nc,.ok
-        ld a,1
-        ld (FERR),a
-        set 6,(ix+3)            ; sigue sucio: se reintenta despues
-.ok:    pop af
-        jp map2
+        FAR2 x_flush
+        ret
 
 ; slot_unhash: IX = ranura -> la quita de su cadena
 slot_unhash:
@@ -1566,58 +1547,8 @@ card_check:
         bit 4,b
         ret z
         ld a,1
-card_gone:
-        push af
-        call cache_forget
-        ld hl,(FGDN)            ; quedaba algo sin escribir: avisar
-        ld a,h
-        or l
-        jr z,.q
-        ld hl,s_gone
-        call cur_puts
-        pop af
-        push af
-        add a,'0'
-        call cur_putc
-        ld hl,s_gone1
-        call cur_puts
-        ld hl,(FGDN)
-        call cur_dec
-        ld hl,s_gone2
-        call cur_puts
-.q:     pop af
-        ld c,a
-        ld e,a
-        ld d,0
-        ld hl,SDOK
-        add hl,de
-        ld (hl),0
-        ld b,16
-        ld a,0
-.d:     push bc
-        push af
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,DRVT
-        add hl,de
-        push hl
-        pop iy
-        ld a,(iy+DT_TYPE)
-        cp 1
-        jr nz,.n
-        ld a,(iy+DT_DEV)
-        cp c
-        jr nz,.n
-        pop af
-        push af
-        call unlog_drv
-.n:     pop af
-        pop bc
-        inc a
-        djnz .d
+card_gone:                      ; en la segunda pagina (mover.asm)
+        FAR2 x_cardgone
         ret
 
 ; cur_dec: HL (hasta 999) en decimal, en la consola del proceso

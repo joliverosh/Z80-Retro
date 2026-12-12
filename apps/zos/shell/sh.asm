@@ -87,6 +87,7 @@ SCBPB   ds 4                    ; BDOS 49 (scbget)
 SUBF    ds 1                    ; try_subf: el .SUB antes que el .COM
 XSON    ds 1                    ; 1: se dio XSUB en el .SUB que corre
 PGON    ds 1                    ; SETDEF [PAGE]: TYPE, DIR y HELP paran cada pantalla
+PCCB    ds 4                    ; BDOS 111 de putn: direccion y largo
 PGCNT   ds 1
 PGLEN   ds 1
 PGABT   ds 1                    ; ^C en la pausa: lo que queda no sale
@@ -1570,7 +1571,27 @@ c_type: call pg_on
         ret nz
         ld hl,DMA
         ld b,128
-.c:     ld a,(hl)
+.c:     push hl                 ; los imprimibles seguidos, de una vez (putn);
+        ld de,0                 ; el resto de a uno con putc (BDOS 2: tabs,
+.s:     ld a,(hl)               ; CR, LF y la pausa de [PAGE])
+        cp ' '
+        jr c,.se
+        cp 7Fh
+        jr nc,.se
+        inc hl
+        inc e
+        djnz .s
+.se:    ex (sp),hl              ; HL = el comienzo del tramo
+        ld a,e
+        or a
+        push bc
+        call nz,putn
+        pop bc
+        pop hl
+        ld a,b
+        or a
+        jr z,.r                 ; se acabo el registro
+        ld a,(hl)
         cp 1Ah
         ret z
         push hl
@@ -3947,6 +3968,17 @@ putc:   push hl
         pop de
         pop hl
         ret
+
+; putn: DE caracteres imprimibles desde HL, de una vez (BDOS 111: el nucleo
+; los saca por c_run). Nada si se corto con ^C en la pausa
+putn:   ld a,(PGABT)
+        or a
+        ret nz
+        ld (PCCB),hl
+        ld (PCCB+2),de
+        ld de,PCCB
+        ld c,111
+        jp BDOS
 
 ; pg_on: TYPE, DIR, HELP. Con SETDEF [PAGE] (SCB+2Ch = 0) y la salida en la
 ; consola, paran cada (largo de la pantalla - 1) lineas

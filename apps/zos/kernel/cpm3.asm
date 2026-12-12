@@ -298,9 +298,20 @@ c3_delim:
         ret
 
 ; 111 / 112: DE = {direccion, largo}: a la consola o a la impresora
-c3_pblock:
-        xor a
-        jr c3_block
+c3_pblock:                      ; a la consola: con c_obk (los imprimibles de a
+        ld hl,RECBUF+8          ; tramos, por c_run; desde la 1.0.4)
+        ld bc,4
+        CALL0 copy_in
+        ld hl,(RECBUF+10)
+        ld a,h
+        or l
+        jp z,c3_ok
+        ld (MSDMA),hl
+        ld hl,(RECBUF+8)
+        ld (TMPW),hl
+        ld a,1
+        CALL0 c_obk
+        jp c3_ok
 c3_lblock:
         ld a,1
 c3_block:
