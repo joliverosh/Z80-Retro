@@ -4,12 +4,14 @@
 ;    XFER S archivo     manda    (en el PC: rx archivo)
 ;    XFER RB [d:]       recibe varios por YMODEM (en el PC: sb archivos...)
 ;    XFER SB archivos   manda varios por YMODEM, admite * y ? (en el PC: rb)
-;  Usa la E/S cruda del nucleo (94h rawread, 95h rawwrite). OLIVEROS 2026
+;  Lee y escribe la SIO de su consola directamente, con las interrupciones
+;  apagadas mientras llega un bloque: con ellas prendidas el nucleo las apaga
+;  tramos de unos 2000 ciclos y a 115200 (640 ciclos por caracter, FIFO de 3)
+;  sin RTS/CTS se perdian caracteres. OLIVEROS 2026
 ; ============================================================================
         DEVICE NOSLOT64K
         org 100h
 
-BDOS    equ 5
 SOH     equ 01h
 STX     equ 02h
 EOT     equ 04h
@@ -17,7 +19,7 @@ ACK     equ 06h
 NAK     equ 15h
 CAN     equ 18h
 Z_RREAD equ 0E4h
-Z_RWR   equ 0E5h
+PLOOP   equ 1254            ; vueltas de pwait por tic (61440 ciclos a 7,3728 MHz / 49)
 TPS     equ 120             ; tics por segundo de ZOS
 
 start:  ld sp,stack
@@ -107,12 +109,14 @@ rxdata: ld a,1
         ld (nblk),hl
         ld a,'C'
         ld (start_c),a
+        xor a
+        ld (swn),a
         ld b,20                 ; hasta 20 'C' (o NAK) cada 3 s
 .st:    push bc
         ld a,(start_c)
         call putb
         ld hl,3*TPS
-        call getb
+        call swait
         pop bc
         jr nc,.hdr
         djnz .st
@@ -454,12 +458,14 @@ recvb:  ld de,m_recvb
         and 0DFh
         sub 'A'-1
         ld (ydrv),a
-.file:  ld b,20
+.file:  xor a
+        ld (swn),a
+        ld b,20
 .st:    push bc
         ld a,'C'
         call putb
         ld hl,3*TPS
-        call getb
+        call swait
         pop bc
         jr nc,.h
         djnz .st
@@ -1062,17 +1068,165 @@ ysend0: ld b,60
 
 ; ---------------------------------------------------------------- E/S cruda
 ; putb: A al PC
+; BDOS: las llamadas al sistema, con las interrupciones prendidas (la E/S de la
+; linea las deja apagadas mientras dura un bloque)
+BDOS:   ei
+        jp 5
+
+; pinit: la primera vez, el puerto de control de la SIO de la consola (B si es
+; la consola 1; si no, A) y una pausa para que salga lo que el sistema tenia
+; por mandar (el mensaje de XFER). C = puerto de control
+pinit:  ld a,(pctl)
+        or a
+        jr nz,.c
+        ld c,153                ; numero de consola
+        call BDOS
+        cp 1
+        ld a,82h                ; SIO B
+        jr z,$+4
+        ld a,83h                ; SIO A
+        ld (pctl),a
+        ld de,15                ; 1/4 s (tics de 60 Hz)
+        ld c,141
+        call BDOS
+        ld a,(pctl)
+        ld c,a
+        di
+        ld a,30h                ; borra un desborde de antes
+        out (c),a
+        ld a,5                  ; RTS arriba (el nucleo pudo bajarlo)
+        out (c),a
+        ld a,0EAh
+        out (c),a
+        ld a,(pctl)
+.c:     ld c,a
+        di
+        xor a                   ; puntero en RR0
+        out (c),a
+        ret
+
+; putb: A a la linea. putn: BC bytes desde HL
 putb:   ld (iob),a
         ld hl,iob
         ld bc,1
-; putn: BC bytes desde HL
-putn:   ld (rw),hl
-        ld (rw+2),bc
-        ld de,rw
-        ld c,Z_RWR
-        jp BDOS
-; getb: espera HL tics un byte -> A. Carry si no llego
-getb:   ld (rw+4),hl
+putn:   push bc
+        call pinit
+        pop de
+.l:     ld a,d
+        or e
+        ret z
+.w:     in a,(c)                ; RR0 bit 2: transmisor libre
+        bit 2,a
+        jr z,.w
+        dec c
+        dec c
+        ld a,(hl)
+        out (c),a
+        inc c
+        inc c
+        inc hl
+        dec de
+        jr .l
+
+; pwait: espera hasta HL tics que llegue algo (sin leerlo). Carry si no llego.
+; C = control, interrupciones apagadas
+pwait:  ld de,PLOOP
+.l:     in a,(c)                ; 12
+        rrca                    ; 4
+        jr c,.ok                ; 7
+        dec de                  ; 6
+        ld a,d                  ; 4
+        or e                    ; 4
+        jr nz,.l                ; 12: 49 ciclos la vuelta
+        dec hl
+        ld a,h
+        or l
+        jr nz,pwait
+        scf
+        ret
+.ok:    or a
+        ret
+
+; getb: espera HL tics un byte -> A. Carry si no llego. Tres Ctrl-C seguidos
+; mientras se espera (no dentro de un bloque) cancelan
+getb:   call pinit
+        call pwait
+        ret c
+        dec c
+        dec c
+        in a,(c)
+        cp 3
+        jr z,.cc
+        ld hl,nctlc
+        bit 7,(hl)
+        jr nz,.nr
+        ld (hl),0
+.nr:    or a
+        ret
+.cc:    ld hl,nctlc
+        bit 7,(hl)              ; (ya se esta cancelando)
+        jr nz,.c3
+        inc (hl)
+        ld a,(hl)
+        cp 3
+        jp nc,e_can
+.c3:    ld a,3
+        or a
+        ret
+
+; getn: DE bytes a HL, esperando hasta BC tics cada uno. Carry si faltaron
+getn:   ld (ptmo),bc
+        push hl
+        call pinit
+        pop hl
+.n:     ld a,d
+        or e
+        ret z
+        in a,(c)                ; ya esta: sin pasar por pwait
+        rrca
+        jr c,.g
+        push hl
+        push de
+        ld hl,(ptmo)
+        call pwait
+        pop de
+        pop hl
+        ret c
+.g:     dec c
+        dec c
+        in a,(c)
+        ld (hl),a
+        inc c
+        inc c
+        inc hl
+        dec de
+        jr .n
+
+; swait: espera HL tics el primer bloque (despues de mandar la 'C' o el NAK
+; del principio). La primera vez lee la SIO directo, como los bloques; las
+; demas espera con el nucleo, con las interrupciones prendidas, para no parar
+; todo el sistema mientras el PC no empieza. Si en esa espera llega algo, el
+; bloque llego a medias: se descarta y se pide de nuevo (NAK), ya leyendo
+; directo. Un Ctrl-C en esa espera cancela
+swait:  ld a,(swn)
+        or a
+        jr nz,.k
+        inc a
+        ld (swn),a
+        jp getb
+.k:     call kgetb
+        ret c
+        push af
+        call kpurge
+        pop af
+        cp 3
+        jp z,e_can
+        ld a,NAK
+        call putb
+        ld hl,10*TPS
+        jp getb
+; kgetb: como getb, por el nucleo (94h rawread, con las interrupciones prendidas)
+kgetb:  ld (rw+4),hl
         ld hl,iob
         ld (rw),hl
         ld hl,1
@@ -1087,20 +1241,11 @@ getb:   ld (rw+4),hl
         ld a,(iob)
         or a
         ret
-; getn: DE bytes a HL, esperando BC tics. Carry si faltaron
-getn:   ld (rw),hl
-        ld (rw+2),de
-        ld (rw+4),bc
-        push de
-        ld de,rw
-        ld c,Z_RREAD
-        call BDOS
-        pop de
-        or a
-        sbc hl,de
-        ret z
-        scf
+kpurge: ld hl,TPS*3/10
+        call kgetb
+        jr nc,kpurge
         ret
+
 ; purge: descarta lo que llegue hasta que haya 0,3 s de silencio
 purge:  ld hl,TPS*3/10
         call getb
@@ -1282,6 +1427,8 @@ e_retry:
         call putb
         ld de,m_retry
 eclose: push de
+        ld a,80h                ; Ctrl-C ya no cancela (purge)
+        ld (nctlc),a
         call purge
         pop de
         call pstr
@@ -1318,7 +1465,7 @@ m_tmo:  db 13,10,"Timeout$"
 m_can:  db 13,10,"Cancelled$"
 m_seq:  db 13,10,"Block out of sequence$"
 m_full: db 13,10,"Disk full$"
-m_retry: db 13,10,"Too many errors (without RTS/CTS? picocom --flow h)$"
+m_retry: db 13,10,"Too many errors$"
 m_kept: db 13,10,"Partial file discarded; the old one, if any, is unchanged",13,10,"$"
 
 mode:   db 0
@@ -1332,6 +1479,10 @@ nrec:   db 0
 dptr:   dw 0
 slen:   dw 0
 iob:    db 0
+pctl:   db 0                    ; puerto de control de la SIO (0: sin buscar)
+ptmo:   dw 0
+nctlc:  db 0
+swn:    db 0                    ; 0: la primera espera de swait (directa)
 pz:     db 0
 start_c: db 0
 rw:     ds 6

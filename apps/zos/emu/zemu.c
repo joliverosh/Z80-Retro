@@ -23,6 +23,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <pty.h>
+static unsigned long long d0; static int dpc, dpg;  /* DILOG=n: tramos con las interrupciones apagadas de mas de n ciclos y desbordes de la SIO */
 static int ptyfd = -1; static unsigned long long ptynext; static int noflow = 0;  /* NOFLOW=1: la pty no mira RTS (picocom sin --flow h) */
 #include "z80.h"
 
@@ -192,7 +193,7 @@ static int ius_sio = 0, ius_ctc = -1;
 
 static long overruns[2], rxoff[2]; static volatile int stopreq; static unsigned long long lat_since, lat_max; static int lat_pc, lat_pc0, lat_pg, lat_pg0;
 static void on_term(int s) { (void)s; stopreq = 1; }
-static void sio_rx(sio_t *s, uint8_t c) { if (!(s->wr[3] & 1)) { rxoff[s - sio]++; return; } if (s->rxn < 3) s->rx[s->rxn++] = c; else overruns[s - sio]++; }
+static void sio_rx(sio_t *s, uint8_t c) { if (!(s->wr[3] & 1)) { rxoff[s - sio]++; return; } if (s->rxn < 3) s->rx[s->rxn++] = c; else { overruns[s - sio]++; if (getenv("DILOG")) fprintf(stderr, "[ovr ch%d PC=%04X pg0=%02X iff=%d di_desde=%04X hace %llu]\n", (int)(s - sio), cpu.pc, pg[0], cpu.iff1, dpc, cpu.iff1 ? 0ULL : cpu.cyc - d0); } }
 static uint8_t sio_vec(void) {
   /* prioridad: A rx, A tx, B rx, B tx */
   uint8_t base = sio[1].wr[2]; int sav = sio[1].wr[1] & 4; int code;
@@ -356,11 +357,16 @@ int main(int argc, char **argv) {
   long long t0 = now_us(); unsigned long long lastpoll = 0;
   unsigned long long prev = 0;
   for (;;) {
+    { /* DILOG */ static long dth = -1; static int was = 1;
+      if (dth < 0) { const char *e = getenv("DILOG"); dth = e ? atol(e) : 0; }
+      if (dth) { if (was && !cpu.iff1) { d0 = cpu.cyc; dpc = cpu.pc; dpg = pg[0]; }
+        if (!was && cpu.iff1 && (long)(cpu.cyc - d0) > dth) fprintf(stderr, "[di %llu PC=%04X pg0=%02X -> PC=%04X pg0=%02X]\n", cpu.cyc - d0, dpc, dpg, cpu.pc, pg[0]);
+        was = cpu.iff1; } }
     if (sio[1].rxip && !lat_since) { lat_since = cpu.cyc; lat_pc0 = cpu.pc; lat_pg0 = pg[0]; }
     /* interrupciones: SIO antes que CTC (cadena) */
     if (cpu.iff1 && !cpu.iff_delay && !cpu.int_pending && cpu.interrupt_mode == 2) {
       int sreq = sio[0].rxip || sio[0].txip || sio[1].rxip || sio[1].txip;
-      if (sreq && !ius_sio) { if (lat_since) { unsigned long long l = cpu.cyc - lat_since; if (l > lat_max) { lat_max = l; lat_pc = lat_pc0; lat_pg = lat_pg0; } lat_since = 0; } z80_gen_int(&cpu, sio_vec()); ius_sio = 1; }
+      if (sreq && !ius_sio) { if (lat_since) { unsigned long long l = cpu.cyc - lat_since; if (l > lat_max) { lat_max = l; lat_pc = lat_pc0; lat_pg = lat_pg0; } { static long th = -1; if (th < 0) { const char *e = getenv("LATLOG"); th = e ? atol(e) : 0; } if (th && (long)l > th) fprintf(stderr, "[lat %llu PC=%04X pg0=%02X -> PC=%04X pg0=%02X]\n", l, lat_pc0, lat_pg0, cpu.pc, pg[0]); } lat_since = 0; } z80_gen_int(&cpu, sio_vec()); ius_sio = 1; }
       else if (!ius_sio && ius_ctc < 0) {
         for (int i = 0; i < 4; i++) if (ctc[i].ip) { ctc[i].ip = 0; ius_ctc = i; z80_gen_int(&cpu, ctcvec | (i << 1)); break; }
       }
@@ -389,7 +395,7 @@ int main(int argc, char **argv) {
       if (s->txbusy && cpu.cyc >= s->txdone) { s->txbusy = 0; if (s->wr[1] & 2) s->txip = 1; } }
     { static int dbg=0; if (ptyfd>=0 && getenv("PTYDBG") && ++dbg % 2000000 == 0) fprintf(stderr, "[pty rxn=%d wr5=%02X]", sio[1].rxn, sio[1].wr[5]); }
     if (ptyfd >= 0 && cpu.cyc >= ptynext && (noflow || (sio[1].rxn < 3 && (sio[1].wr[5] & 2)))) {
-      unsigned char c; if (read(ptyfd, &c, 1) == 1) { sio_rx(&sio[1], c); sio_eval(&sio[1]); ptynext = cpu.cyc + (unsigned long long)(10.0 * mhz * 1e6 / 115200.0); }
+      unsigned char c; if (read(ptyfd, &c, 1) == 1) { sio_rx(&sio[1], c); sio_eval(&sio[1]); { static double bd = 0; if (!bd) { const char *e = getenv("PTYBAUD"); bd = e ? atof(e) : 115200.0; } ptynext = cpu.cyc + (unsigned long long)(10.0 * mhz * 1e6 / bd); } }
       else ptynext = cpu.cyc + 2000;
     }
     /* entrada: un caracter cada ~1 ms emulado como mucho */
