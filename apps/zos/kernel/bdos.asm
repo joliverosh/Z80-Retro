@@ -247,11 +247,11 @@ b_bios3:
 .trn:   ld h,b
         ld l,c
         ret
-.const: call c_avail
+.const: call mark_raw          ; ^C como tecla (ver b_conin)
+        call c_avail
         jr z,.zero
         jr .ff
-.conin: ld ix,(CURP)
-        set PF_RAW,(ix+P_FLAGS)
+.conin: call mark_raw
         call c_in
         jp ret_a
 .conout:
@@ -879,7 +879,18 @@ c_outv: push bc
         pop bc
         ret
 
+; mark_raw: el programa que lee teclas o mira si hay una (BDOS 1, 6 y 11, la
+; BIOS CONST y CONIN) pasa a crudo: como en CP/M, ^C le llega como una tecla
+; mas y solo tres ^C seguidos lo terminan (rx_put). Antes la BDOS 1 y CONST
+; no lo marcaban y un ^C mataba a KECHO, al WD de HiSoft, a los instaladores
+; de dBASE y de Perfect Writer, a Perfect Writer... Deja IX = CURP.
+mark_raw:
+        ld ix,(CURP)
+        set PF_RAW,(ix+P_FLAGS)
+        ret
+
 b_conin:
+        call mark_raw
         call c_in
         ld ix,(CURP)
         bit 1,(ix+P_RDF)
@@ -1050,7 +1061,8 @@ b_const:
         jr z,.n0
         FAR2 x_ccstat
         jp ret_a
-.n0:    call c_avail
+.n0:    set PF_RAW,(ix+P_FLAGS) ; ^C como tecla: el que mira si hay una la lee (ver b_conin)
+        call c_avail
         jr z,.n
         ld a,0FFh
         jp ret_a
@@ -1789,13 +1801,13 @@ k_bios: push af                 ; A = funcion
 .boot:  ld ix,(CURP)
         ld (ix+P_EXIT),0
         jp k_exit_cur
-.const: call c_avail
+.const: call mark_raw          ; ^C como tecla (ver b_conin)
+        call c_avail
         ld a,0
         jr z,.ret
         dec a
         jr .ret
-.conin: ld ix,(CURP)
-        set PF_RAW,(ix+P_FLAGS)
+.conin: call mark_raw
         call c_in
         jr .ret
 .conout:
