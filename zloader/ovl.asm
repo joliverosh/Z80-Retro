@@ -1,7 +1,8 @@
 ; **********************************************
 ; ovl.asm (v6) - ordenes que viven en la pagina 02 de la flash (ver ovlstub.asm)
-;   TEST           prueba de la placa: RAM, bus del puerto 64h, SD, reloj, OLED
-;                  y, en la ZEPHYRUS, GPIO y altavoz
+;   TEST [CPU]     prueba de la placa: CPU, RAM, bus del puerto 64h, SD, reloj,
+;                  OLED, en la ZEPHYRUS GPIO y altavoz, y pruebas de la CPU.
+;                  TEST CPU: solo la CPU, con 100 cifras de pi (ovlcpu.asm)
 ;   REV [2.2|2.3]  placa en la que corre (se guarda en la NVRAM)
 ;   OLED           estado en una pantalla SSD1306 en el bus I2C (3Ch)
 ; Se enlaza en 9000h. Mientras corre, el banco 2 tiene la pagina 02 de la
@@ -15,6 +16,7 @@ import zios.asm
 
   extrn  MEM_TOT,LD_TICK,BEEP,OVLBUF,LINEBUF
   extrn  SD_TINI,SD_SEL,I2C_STRT,I2C_WBY,I2C_STOP
+  extrn  P_ALLOC,P_FREE
 
   public OVL_ENT
 
@@ -392,11 +394,24 @@ _lbd2:    LD    B,1
           RET
 
 ; ---------------------------------------------------------------- TEST
-TEST:     LD    HL,_t_hdr
+TEST:     XOR   A
+          LD    (OVLBUF+39),A
+          CALL  WASTESPC         ; TEST CPU: solo la CPU (con pi)
+          JR    Z,_tall
+          CALL  BUFCHR
+          AND   0DFh
+          CP    'C'
+          JR    NZ,_tall
+          LD    HL,_t_hdc
+          CALL  PRINT
+          CALL  CPUID
+          LD    A,1
+          CALL  CPUTST
+          JP    _tres
+_tall:    LD    HL,_t_hdr
           CALL  PRINT
           CALL  DHBRD
-          XOR   A
-          LD    (OVLBUF+39),A
+          CALL  CPUID
 
           ; -- 1. RAM: cada byte de cada pagina con 55h y AAh, sin perder lo
           ;    que tenia (las interrupciones se apagan mientras se prueba)
@@ -539,7 +554,7 @@ _tolp:    CALL  PRINT_LN
 
           ; -- 6. ZEPHYRUS: GPIO y altavoz
           CALL  IS23
-          JR    NZ,_tres
+          JR    NZ,_tcpu
           LD    HL,_t_gpio
           CALL  PRINT_LN
           LD    B,6
@@ -559,6 +574,10 @@ _tgp:     LD    A,C
           LD    HL,_t_spk
           CALL  PRINT_LN
           CALL  BEEP
+
+          ; -- 7. CPU: pruebas de funcionamiento (sin pi)
+_tcpu:    XOR   A
+          CALL  CPUTST
 
           ; -- Resultado
 _tres:    LD    A,(OVLBUF+39)
@@ -715,6 +734,7 @@ _m_ram:   DEFB  "RAM ",0
 _m_kb:    DEFB  " KB",0
 _m_oli:   DEFB  "OLIVEROS 2026",0
 _t_hdr:   DEFB  "Board TEST",13,10,0
+_t_hdc:   DEFB  "CPU TEST",13,10,0
 _t_ram:   DEFB  "RAM ",0
 _t_ok:    DEFB  " OK",0
 _t_rbad:  DEFB  " ERROR in page ",0
@@ -748,4 +768,5 @@ _olinit:  DEFB  0AEh,0D5h,80h,0A8h,3Fh,0D3h,00h,40h,8Dh,14h,20h,00h,0A1h,0C8h
           DEFB  0DAh,12h,81h,0CFh,0D9h,0F1h,0DBh,40h,0A4h,0A6h,0AFh
 _olinitn  EQU   $-_olinit
 
+import ovlcpu.asm
 import ovlfont.asm

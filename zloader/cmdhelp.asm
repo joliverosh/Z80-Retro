@@ -138,7 +138,7 @@ _HTEXT:         HELPT 2,"B XXXX",             "set BP"
                 HELPT 1,"SM",                 "Display SDCard drive map",0
                 HELPT 1,"SM [drv=dsk]",       "Map disk 'dsk' to logical drive 'drv'",0
                 HELPT 1,"SW",                 "Write SDCard sector",0
-                HELPT 3,"TEST",               "Test RAM, SD, RTC, OLED (and GPIO, beep)"
+                HELPT 3,"TEST [CPU]",         "Board and CPU test; CPU: CPU with pi"
                 HELPT 3,"WB [params]",        "Add bootable image",0
                 HELPT 3,"WI [params]",        "Write image to SD",0
                 DEFB  0
