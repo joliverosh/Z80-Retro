@@ -103,6 +103,25 @@ dv_in:  push bc
         ld (ix+P_EXIT),0FEh
         CALL0 k_exit_cur
 
+; x_auxist: AUXIST (BDOS 7, BIOS 18): HL = FF si hay algo de la SIO B en
+; AUXIN:, 0 si no. Si AUXIN: tiene la SIO B, el programa la toma (como dv_in)
+; para que el shell de alla no se coma lo que llega
+x_auxist:
+        ld b,4
+        call dv_vec
+        bit 6,h
+        ld hl,0
+        ret z
+        call sb_take
+        di
+        ld a,(TTY1+TT_RXH)
+        ld hl,TTY1+TT_RXT
+        sub (hl)
+        ei
+        ld hl,0
+        ret z
+        ld l,0FFh
+        ret
 ; sb_take: el programa toma la SIO B (hasta que termine o deje de tenerla
 ; en CIVEC y AIVEC): mientras, el shell de alla no lee. Conserva todo
 sb_take:

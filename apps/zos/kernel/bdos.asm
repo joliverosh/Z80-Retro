@@ -988,12 +988,12 @@ c_rawout:
         call cur_tty
         jp tty_putc
 
-b_getio:
-        xor a
-        jp ret_a
-b_setio:
-        ld hl,0
+b_getio:                        ; BDOS 7 de CP/M 3: AUXIST, FF si hay algo
+        FAR2 x_auxist           ; en AUXIN: (la SIO B, que el programa toma)
         ret
+b_setio:                        ; BDOS 8 de CP/M 3: AUXOST, siempre listo
+        ld a,0FFh
+        jp ret_a
 
 b_print:
         ; de a una pagina: la del texto queda en la ventana 2 mientras se

@@ -31,15 +31,7 @@ x_bioshi:
         ret
 .ff:    ld hl,0FFh
         ret
-.aist:  ld hl,TTY1+TT_RXT
-        di
-        ld a,(TTY1+TT_RXH)
-        sub (hl)                ; cabeza - cola
-        ei
-        ld hl,0
-        ret z
-        ld l,0FFh
-        ret
+.aist:  jp x_auxist             ; devin.asm: toma la SIO B y mira
 .dtbl:  ld hl,sh_devtbl
         ret
 .drv:   ld hl,0FFFFh
