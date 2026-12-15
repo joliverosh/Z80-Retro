@@ -63,13 +63,18 @@ zios_e: di
         jr sh_x
 
 ; primera vez que corre un proceso: viene del nucleo con DI
+; HL = tope de la TPA (FC00), como CP/M 2.2, que deja en HL la direccion del
+; CCP. Con HL = 0 los programas para ZCPR3 (BDS C Z2.0) veian la palabra en
+; 001Bh igual a HL, creian tener un entorno Z3 en 0000 y se salian.
+; DE = BC = 0 (L = 00 porque TPATOP termina en 00)
 sh_start:
-        ld hl,0
-        ld d,h
+        ld hl,TPATOP
+        ld d,l
         ld e,l
-        ld b,h
+        ld b,l
         ld c,l
         jr sh_x
+        ASSERT low TPATOP == 0
 
 ; 0-16: cada destino pone su numero y se salta los siguientes (LD HL,nn se
 ; come el LD A del siguiente: HL no es dato de ninguna de estas)
