@@ -5,7 +5,7 @@ import pcb_def.asm
 
           extrn  SD_INIT,SD_RBLK,SD_WBLK,SD_PRES,SD_SEL,SD_STAT
           extrn  PAGE_MP
-          extrn  P_ADJ,P_MAPX
+          extrn  P_ADJ,P_ADJX,P_MAPX
           extrn  PRTERR
           extrn  SDMPADD,SDMPDSK,SDMPRAW
           extrn  HASPIO,HASVDU,SW_CFG
@@ -258,25 +258,15 @@ LD_KBMAP: LD     A,B
 ; Translate into a page and offset and store in local memory
 LD_STDMA: PUSH   DE
           PUSH   HL
-          CALL   P_ADJ
-          LD     (DMA_PAGE),A
+          CALL   P_ADJX
           LD     (DMA_ADDR),HL
-          ; Guardar tambien la pagina del bloque de 16K siguiente: un buffer
-          ; que cruza el limite (p. ej. DMA en 3FC0) seguia escribiendo en lo
-          ; que hubiera en el banco 2.
-          POP    HL
-          PUSH   HL
-          LD     A,H
-          RLCA
-          RLCA
-          INC    A
-          AND    03h
-          LD     E,A
-          LD     D,0
-          LD     HL,PAGE_MP
-          ADD    HL,DE
-          LD     A,(HL)
-          LD     (DMA_PG2),A
+
+          ; E: The page for the requested block, which goes into DMA_PAGE
+          ; D: The page *after* the requested block which goes in DMA_PG2 (a
+          ;    buffer that crosses a 16K boundary, e.g. DMA at 3FC0h)
+          ; Both targets are adjacent with _PG2 immediately after _PAGE
+          ; so a simple 16 bit write is sufficient.
+          LD     (DMA_PAGE),DE  ; Store both page numbers
           POP    HL
           POP    DE
           RET

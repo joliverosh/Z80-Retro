@@ -1,5 +1,5 @@
           public PROC
-          public PAGE_MP
+          public PAGE_MP,PG_MP
           public P_FLAGS
 
           ; Register stored
@@ -31,15 +31,22 @@
 ; To "context switch" copy this data to a process backup and re-initialise
 ; for a separate process. In theory any number of processes can be supported
 ; however there needs to be a way to switch focus between processes.
+
+; NOTE!!!!! This pcb.rel MUST be located at the start of a 256 byte block. It is
+; CURRENTLY MAPPED TO the start of 0xC000. It should be the first item linked
+; from this address so that PROC is always accessed at 0xC000. This allows a
+; number of nice optimisations when managing memory (P_ADJ, P_ADJX).
 PROC:      EQU     $
+PG_MP:                            ; Alias for PAGE_MP because linker can only deal with 6 char labels!!!!
 PAGE_MP:   DEFS    4              ; Used to restore/track active pages
 P_FLAGS:   DEFS    1              ; Flags to be used when starting this process (default taken from NVRAM)
 
 ; ---------- DMA_??? ----------
 ; Each process needs its own DMA target address for SDCard data. Make this part
 ; of the PCB data.
-DMA_PAGE   DEFS    1              ; Page the application wants us to write SDcard data to
+; DMA_PAGE and DMA_PG2 must stay adjacent: LD_STDMA stores both with one 16 bit write.
 DMA_ADDR   DEFS    2              ; Offset into the page of the DMA buyffer
+DMA_PAGE   DEFS    1              ; Page the application wants us to write SDcard data to
 DMA_PG2    DEFS    1              ; Pagina que sigue a DMA_PAGE en el espacio de la aplicacion
 
 
