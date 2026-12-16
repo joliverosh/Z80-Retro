@@ -8,6 +8,7 @@ asm() { out=$(cd $1 && $SJ --nologo --msg=err $2 2>&1); echo "$out"; ! echo "$ou
 asm kernel kernel.asm
 asm shell sh.asm
 asm apps xfer.asm
+asm apps/edit edit.asm
 python3 tools/mksys.py kernel/build/kernel.bin kernel/build/shell.bin kernel/build/kernel2.bin build/ZOS.SYS
 ZR=${ZR:-../zr}
 # H: de la flash: solo el sistema. Los juegos y demostraciones (TETRIS, SNAKE,
@@ -20,7 +21,7 @@ H=""
 # van en la flash desde la 0.8.1). CLOCK (asm/clock.z80) ya reconoce ZOS solo.
 for f in apps/hflash/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TAC,REV,ZAS,HEXDUMP,CMP,SHA256,ZIP,UNZIP,CALC}.COM \
          $ZR/apps/cpmc/CLOCK.COM apps/hflash/TALK.COM \
-         apps/utilidades/H/TAIL.COM apps/utilidades/H/LESS.COM apps/XFER.COM $ZR/apps/mpm/prl/SDIR.PRL $ZR/apps/mpm/prl/SHOW.PRL $ZR/apps/mat/PRIMOS.COM $ZR/apps/basic/bas/{HANOI,PALITOS}.BAS; do
+         apps/utilidades/H/TAIL.COM apps/utilidades/H/LESS.COM apps/XFER.COM apps/edit/EDIT.COM $ZR/apps/mpm/prl/SDIR.PRL $ZR/apps/mpm/prl/SHOW.PRL $ZR/apps/mat/PRIMOS.COM $ZR/apps/basic/bas/{HANOI,PALITOS}.BAS; do
   [ -f "$f" ] && H="$H $f"
 done
 python3 tools/pkgx.py $ZR/images/cpm22apps.pkg build/pkg MBASIC.COM PIP.COM STAT.COM ED.COM DUMP.COM ASM.COM LOAD.COM DDT.COM SUBMIT.COM
