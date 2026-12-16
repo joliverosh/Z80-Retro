@@ -134,6 +134,11 @@ sb_take:
         ld a,(SBCLAIM)
         inc a
         ld (SBCLAIM),a
+        push hl                 ; lo que el programa mande por la SIO B sale
+        ld hl,TTY1+TT_FLG       ; tal cual: sin el CR LF que separa del
+        set 4,(hl)              ; indicador del shell de alla (tt_fgn: ya
+        res 6,(hl)              ; avisado; al soltarla vuelve el indicador)
+        pop hl
 .r:     pop ix
         pop af
         ret

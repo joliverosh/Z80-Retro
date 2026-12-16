@@ -1309,7 +1309,13 @@ tty_rxisr:
 
 ; rx_put: IY = consola, E = caracter, C = puerto de control del SIO.
 ; Conserva C, E e IY
-rx_put: ld a,e
+rx_put: ld a,c                  ; la SIO B tomada por un programa (AUXIN:,
+        cp SIOA_C               ; CONIN:): todo pasa tal cual, sin ^S ^Q ^C
+        jr z,.n                 ; (XMODEM y Kermit mandan esos bytes)
+        ld a,(SBCLAIM)
+        or a
+        jp nz,.nc
+.n:     ld a,e
         cp 13h
         jr z,.xo
         cp 11h
