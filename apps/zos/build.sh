@@ -24,4 +24,8 @@ for f in apps/hflash/{VI,MD,MORE,GREP,WC,HEAD,CAT,SORT,UNIQ,SED,AWK,TR,CUT,NL,TA
   [ -f "$f" ] && H="$H $f"
 done
 python3 tools/pkgx.py $ZR/images/cpm22apps.pkg build/pkg MBASIC.COM PIP.COM STAT.COM ED.COM DUMP.COM ASM.COM LOAD.COM DDT.COM SUBMIT.COM
+# MBASIC 5.21 de H: es el de apps/hflash: armado desde la fuente reconstruida
+# (github.com/avwohl/mbasic2025, mbasic_521) con apps/mbasic-zos.patch: ^C cada
+# 16 sentencias (cada CONST cruza el puente) e INKEY$ cede la CPU (BDOS DDh).
+cp apps/hflash/MBASIC.COM build/pkg/MBASIC.COM
 python3 tools/mkrom.py build/zos.bin kernel/build/kernel.bin kernel/build/shell.bin kernel/build/kernel2.bin build/pkg/*.COM $H

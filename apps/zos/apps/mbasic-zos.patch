@@ -1,0 +1,46 @@
+--- a/mbasic_src/bintrp.mac	2026-12-15 21:12:23.457733312 -0500
++++ b/mbasic_src/bintrp.mac	2026-12-15 21:49:41.637406342 -0500
+@@ -1513,6 +1513,8 @@
+ 	public	nulcnt
+ nulcnt:	db	1			;store here the number of nulls
+ 					;to print after crlf
++ckper	set	16			;zos: statements between console checks
++ckcnt:	db	1			;zos: countdown to the next console check
+ 	public	charc
+ charc:	db	0			;iscntc stores eaten char here when not a ^c
+ 	public	errflg
+@@ -2917,6 +2919,10 @@
+ newstt:
+ 	extrn	cntccn,iscntc
+ 	push	h
++	lxi	h,ckcnt			;zos: look at the console only every
++	dcr	m			;zos: ckper statements (each bios call
++	jnz	nwstck			;zos: crosses the zos bridge)
++	mvi	m,ckper
+ 	public	const2,csts
+ csts	set	0
+ const2:	call	csts			;get console status
+@@ -2924,7 +2930,9 @@
+ 	ora	a			;set cc'S - 0 FALSE - NO CHAR TYPED
+ 	cnz	cntccn			;see if its control-c
+ 					;if so, check for contrl-c
+-	shld	savtxt			;used by continue and input and clear and print using
++	jmp	nwstc2			;zos
++nwstck:	pop	h			;zos: no console check this time
++nwstc2:	shld	savtxt			;used by continue and input and clear and print using
+ 	xchg				;save text pointer
+ 	lxi	h,0			;save stack pointer
+ 	dad	sp			;copy to [h,l]
+--- a/mbasic_src/bio.mac	2026-12-15 21:12:23.457733312 -0500
++++ b/mbasic_src/bio.mac	2026-12-15 21:50:37.180681220 -0500
+@@ -404,7 +404,9 @@
+ 	mov	e,a			;char to [d]
+ 	call	setstr			;stuff in descriptor and goto putnew
+ 
+-nulrt:	lxi	h,reddym		;5.21: reddy-1
++nulrt:	mvi	c,0ddh			;zos: no key, give up the cpu (yield);
++	call	5			;zos: in cp/m an unknown function, no-op
++	lxi	h,reddym		;5.21: reddy-1
+ 	shld	faclo
+ 	mvi	a,3
+ 	sta	valtyp
