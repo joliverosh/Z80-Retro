@@ -209,7 +209,12 @@ typedef struct { uint8_t ctl, tc; int waittc; long long cnt; int ip; } ctc_t;
 static ctc_t ctc[4]; static uint8_t ctcvec;
 
 /* ------------------------------------------------------------- puertos */
+static int z80test_fe = -1;
 static uint8_t pin(z80 *z, uint8_t p) {
+  /* Z80TEST=1: el puerto FEh devuelve BFh como el teclado del Spectrum, para
+     que corran las pruebas de IN de z80test (Patrik Rak) */
+  if (z80test_fe < 0) z80test_fe = getenv("Z80TEST") != NULL;
+  if (z80test_fe && p == 0xFE) return 0xBF;
   switch (p) {
   case 0x40: case 0x41: case 0x42: case 0x43: { ctc_t *c = &ctc[p & 3]; long long pre = (c->ctl & 0x20) ? 256 : 16; return c->tc ? (uint8_t)((c->cnt / pre) & 0xff) : 0; }
   case 0x64: case 0x65: {

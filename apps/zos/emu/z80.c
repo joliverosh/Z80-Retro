@@ -568,13 +568,36 @@ static void in_r_c(z80* const z, uint8_t* r) {
   z->pf = parity(*r);
   z->nf = 0;
   z->hf = 0;
+  z->xf = GET_BIT(3, *r);
+  z->yf = GET_BIT(5, *r);
+  z->mem_ptr = get_bc(z) + 1;
+}
+
+// INIR/INDR/OTIR/OTDR que se repiten: X/Y de PC y ajustes de H y P/V
+// (David Banks, 2018); dato = el byte movido
+static void blkio_repeat(z80* const z, uint8_t val) {
+  z->mem_ptr = z->pc + 1;
+  z->xf = GET_BIT(3, z->pc >> 8);
+  z->yf = GET_BIT(5, z->pc >> 8);
+  if (z->cf) {
+    if (val & 0x80) {
+      z->pf = z->pf ^ parity((z->b - 1) & 7) ^ 1;
+      z->hf = (z->b & 0x0F) == 0x00;
+    } else {
+      z->pf = z->pf ^ parity((z->b + 1) & 7) ^ 1;
+      z->hf = (z->b & 0x0F) == 0x0F;
+    }
+  } else
+    z->pf = z->pf ^ parity(z->b & 7) ^ 1;
 }
 
 // banderas de INI/IND/OUTI/OUTD como el Z80 real (Sean Young, "The
 // Undocumented Z80 Documented"): S,Z,X,Y de B; N = bit 7 del dato;
 // k = dato + (C+1 o C-1, o L despues de mover HL); H = C = k > 255;
 // P = paridad((k & 7) ^ B)
+static uint8_t blk_val; // ultimo byte de INI/IND/OUTI/OUTD
 static void blkio_flags(z80* const z, uint8_t val, unsigned k) {
+  blk_val = val;
   z->sf = z->b >> 7;
   z->zf = z->b == 0;
   z->yf = GET_BIT(5, z->b);
@@ -1208,7 +1231,7 @@ void exec_opcode(z80* const z, uint8_t opcode) {
   case 0xFA: cond_jump(z, z->sf == 1); break; // jp m, **
 
   case 0x10: cond_jr(z, --z->b != 0); break; // djnz *
-  case 0x18: z->pc += (int8_t) nextb(z); break; // jr *
+  case 0x18: jr(z, (int8_t) nextb(z)); break; // jr *
   case 0x20: cond_jr(z, z->zf == 0); break; // jr nz, *
   case 0x28: cond_jr(z, z->zf == 1); break; // jr z, *
   case 0x30: cond_jr(z, z->cf == 0); break; // jr nc, *
@@ -1598,6 +1621,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     z->hf = 0;
     z->nf = 0;
     z->pf = z->iff2;
+    z->xf = GET_BIT(3, z->a);
+    z->yf = GET_BIT(5, z->a);
     break; // ld a,i
 
   case 0x5F:
@@ -1607,6 +1632,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     z->hf = 0;
     z->nf = 0;
     z->pf = z->iff2;
+    z->xf = GET_BIT(3, z->a);
+    z->yf = GET_BIT(5, z->a);
     break; // ld a,r
 
   case 0x45:
@@ -1629,6 +1656,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
       z->pc -= 2;
       z->cyc += 5;
       z->mem_ptr = z->pc + 1;
+      z->xf = GET_BIT(3, z->pc >> 8); // al repetir, X/Y salen de PC
+      z->yf = GET_BIT(5, z->pc >> 8);
     }
   } break; // ldir
 
@@ -1640,6 +1669,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
       z->pc -= 2;
       z->cyc += 5;
       z->mem_ptr = z->pc + 1;
+      z->xf = GET_BIT(3, z->pc >> 8); // al repetir, X/Y salen de PC
+      z->yf = GET_BIT(5, z->pc >> 8);
     }
   } break; // lddr
 
@@ -1651,6 +1682,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
       z->pc -= 2;
       z->cyc += 5;
       z->mem_ptr = z->pc + 1;
+      z->xf = GET_BIT(3, z->pc >> 8); // al repetir, X/Y salen de PC
+      z->yf = GET_BIT(5, z->pc >> 8);
     } else {
       z->mem_ptr += 1;
     }
@@ -1660,6 +1693,9 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     if (get_bc(z) != 0 && !z->zf) {
       z->pc -= 2;
       z->cyc += 5;
+      z->mem_ptr = z->pc + 1;
+      z->xf = GET_BIT(3, z->pc >> 8);
+      z->yf = GET_BIT(5, z->pc >> 8);
     } else {
       z->mem_ptr += 1;
     }
@@ -1686,6 +1722,7 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     if (z->b > 0) {
       z->pc -= 2;
       z->cyc += 5;
+      blkio_repeat(z, blk_val);
     }
     break; // inir
   case 0xAA: ind(z); break; // ind
@@ -1694,16 +1731,17 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     if (z->b > 0) {
       z->pc -= 2;
       z->cyc += 5;
+      blkio_repeat(z, blk_val);
     }
     break; // indr
 
-  case 0x41: z->port_out(z, z->c, z->b); break; // out (c), b
-  case 0x49: z->port_out(z, z->c, z->c); break; // out (c), c
-  case 0x51: z->port_out(z, z->c, z->d); break; // out (c), d
-  case 0x59: z->port_out(z, z->c, z->e); break; // out (c), e
-  case 0x61: z->port_out(z, z->c, z->h); break; // out (c), h
-  case 0x69: z->port_out(z, z->c, z->l); break; // out (c), l
-  case 0x71: z->port_out(z, z->c, 0xFF); break; // out (c),0: el Z84C00 (CMOS) saca FF
+  case 0x41: z->port_out(z, z->c, z->b); z->mem_ptr = get_bc(z) + 1; break; // out (c), b
+  case 0x49: z->port_out(z, z->c, z->c); z->mem_ptr = get_bc(z) + 1; break; // out (c), c
+  case 0x51: z->port_out(z, z->c, z->d); z->mem_ptr = get_bc(z) + 1; break; // out (c), d
+  case 0x59: z->port_out(z, z->c, z->e); z->mem_ptr = get_bc(z) + 1; break; // out (c), e
+  case 0x61: z->port_out(z, z->c, z->h); z->mem_ptr = get_bc(z) + 1; break; // out (c), h
+  case 0x69: z->port_out(z, z->c, z->l); z->mem_ptr = get_bc(z) + 1; break; // out (c), l
+  case 0x71: z->port_out(z, z->c, 0xFF); z->mem_ptr = get_bc(z) + 1; break; // out (c),0: el Z84C00 (CMOS) saca FF
   case 0x79:
     z->port_out(z, z->c, z->a);
     z->mem_ptr = get_bc(z) + 1;
@@ -1715,6 +1753,7 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     if (z->b > 0) {
       z->pc -= 2;
       z->cyc += 5;
+      blkio_repeat(z, blk_val);
     }
   } break; // otir
   case 0xAB: outd(z); break; // outd
@@ -1722,6 +1761,8 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     outd(z);
     if (z->b > 0) {
       z->pc -= 2;
+      z->cyc += 5;
+      blkio_repeat(z, blk_val);
     }
   } break; // otdr
 
