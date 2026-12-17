@@ -570,35 +570,54 @@ static void in_r_c(z80* const z, uint8_t* r) {
   z->hf = 0;
 }
 
+// banderas de INI/IND/OUTI/OUTD como el Z80 real (Sean Young, "The
+// Undocumented Z80 Documented"): S,Z,X,Y de B; N = bit 7 del dato;
+// k = dato + (C+1 o C-1, o L despues de mover HL); H = C = k > 255;
+// P = paridad((k & 7) ^ B)
+static void blkio_flags(z80* const z, uint8_t val, unsigned k) {
+  z->sf = z->b >> 7;
+  z->zf = z->b == 0;
+  z->yf = GET_BIT(5, z->b);
+  z->xf = GET_BIT(3, z->b);
+  z->nf = val >> 7;
+  z->hf = z->cf = k > 255;
+  z->pf = parity((uint8_t)((k & 7) ^ z->b));
+}
+
 static void ini(z80* const z) {
   uint8_t val = z->port_in(z, z->c);
   wb(z, get_hl(z), val);
   set_hl(z, get_hl(z) + 1);
-  z->b -= 1;
-  z->zf = z->b == 0;
-  z->nf = 1;
   z->mem_ptr = get_bc(z) + 1;
+  z->b -= 1;
+  blkio_flags(z, val, val + (uint8_t)(z->c + 1));
 }
 
 static void ind(z80* const z) {
-  ini(z);
-  set_hl(z, get_hl(z) - 2);
-  z->mem_ptr = get_bc(z) - 2;
+  uint8_t val = z->port_in(z, z->c);
+  wb(z, get_hl(z), val);
+  set_hl(z, get_hl(z) - 1);
+  z->mem_ptr = get_bc(z) - 1;
+  z->b -= 1;
+  blkio_flags(z, val, val + (uint8_t)(z->c - 1));
 }
 
 static void outi(z80* const z) {
-  z->port_out(z, z->c, rb(z, get_hl(z)));
-  set_hl(z, get_hl(z) + 1);
+  uint8_t val = rb(z, get_hl(z));
   z->b -= 1;
-  z->zf = z->b == 0;
-  z->nf = 1;
   z->mem_ptr = get_bc(z) + 1;
+  z->port_out(z, z->c, val);
+  set_hl(z, get_hl(z) + 1);
+  blkio_flags(z, val, val + z->l);
 }
 
 static void outd(z80* const z) {
-  outi(z);
-  set_hl(z, get_hl(z) - 2);
-  z->mem_ptr = get_bc(z) - 2;
+  uint8_t val = rb(z, get_hl(z));
+  z->b -= 1;
+  z->mem_ptr = get_bc(z) - 1;
+  z->port_out(z, z->c, val);
+  set_hl(z, get_hl(z) - 1);
+  blkio_flags(z, val, val + z->l);
 }
 
 static void daa(z80* const z) {
@@ -759,12 +778,51 @@ void z80_init(z80* const z) {
 }
 
 // executes the next instruction in memory + handles interrupts
+// la instruccion en pc toca las banderas? (para Q, que usan SCF y CCF)
+static bool touches_flags(z80* const z, uint16_t pc) {
+  uint8_t op = z->read_byte(z->userdata, pc);
+  if (op == 0xDD || op == 0xFD) {
+    op = z->read_byte(z->userdata, pc + 1);
+    if (op == 0xCB) return (z->read_byte(z->userdata, pc + 3) & 0xC0) != 0xC0 &&
+                           (z->read_byte(z->userdata, pc + 3) & 0xC0) != 0x80;
+    if (op == 0xDD || op == 0xFD || op == 0xED) return false;
+  } else if (op == 0xCB) {
+    op = z->read_byte(z->userdata, pc + 1);
+    return op < 0x80; // rotaciones y BIT; RES y SET no
+  } else if (op == 0xED) {
+    op = z->read_byte(z->userdata, pc + 1);
+    if (op >= 0x40 && op < 0x80) {
+      switch (op & 7) {
+      case 0: return true; // in r,(c)
+      case 2: return true; // adc/sbc hl
+      case 4: return true; // neg
+      case 7: return op == 0x57 || op == 0x5F || op == 0x67 || op == 0x6F;
+      default: return false;
+      }
+    }
+    return (op & 0xE4) == 0xA0; // bloques A0-A3, A8-AB, B0-B3, B8-BB
+  }
+  if (op >= 0x40 && op < 0x80) return false; // ld r,r y halt
+  if (op >= 0x80 && op < 0xC0) return true;
+  if (op >= 0xC0) return (op & 7) == 6;
+  switch (op & 7) {
+  case 4: case 5: return true; // inc/dec r
+  case 7: return true; // rlca rrca rla rra daa cpl scf ccf
+  case 1: return op & 8; // add hl,rr
+  default: return false;
+  }
+}
+
 void z80_step(z80* const z) {
   if (z->halted) {
     exec_opcode(z, 0x00);
+    z->q = 0;
   } else {
+    const uint16_t pc0 = z->pc;
+    const bool tf = touches_flags(z, pc0);
     const uint8_t opcode = nextb(z);
     exec_opcode(z, opcode);
+    z->q = tf ? get_f(z) : 0;
   }
 
   process_interrupts(z);
@@ -1039,19 +1097,26 @@ void exec_opcode(z80* const z, uint8_t opcode) {
     break; // cpl
 
   case 0x37:
-    z->cf = 1;
-    z->nf = 0;
-    z->hf = 0;
-    z->xf = GET_BIT(3, z->a);
-    z->yf = GET_BIT(5, z->a);
+    {
+      // X,Y = ((Q ^ F) | A), como el Zilog (Patrik Rak)
+      const uint8_t xy = (z->q ^ get_f(z)) | z->a;
+      z->cf = 1;
+      z->nf = 0;
+      z->hf = 0;
+      z->xf = GET_BIT(3, xy);
+      z->yf = GET_BIT(5, xy);
+    }
     break; // scf
 
   case 0x3F:
-    z->hf = z->cf;
-    z->cf = !z->cf;
-    z->nf = 0;
-    z->xf = GET_BIT(3, z->a);
-    z->yf = GET_BIT(5, z->a);
+    {
+      const uint8_t xy = (z->q ^ get_f(z)) | z->a;
+      z->hf = z->cf;
+      z->cf = !z->cf;
+      z->nf = 0;
+      z->xf = GET_BIT(3, xy);
+      z->yf = GET_BIT(5, xy);
+    }
     break; // ccf
 
   case 0x07: {
@@ -1638,7 +1703,7 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
   case 0x59: z->port_out(z, z->c, z->e); break; // out (c), e
   case 0x61: z->port_out(z, z->c, z->h); break; // out (c), h
   case 0x69: z->port_out(z, z->c, z->l); break; // out (c), l
-  case 0x71: z->port_out(z, z->c, 0); break; // out (c), 0
+  case 0x71: z->port_out(z, z->c, 0xFF); break; // out (c),0: el Z84C00 (CMOS) saca FF
   case 0x79:
     z->port_out(z, z->c, z->a);
     z->mem_ptr = get_bc(z) + 1;

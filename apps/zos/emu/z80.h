@@ -24,6 +24,7 @@ struct z80 {
   // flags: sign, zero, yf, half-carry, xf, parity/overflow, negative, carry
   bool sf : 1, zf : 1, yf : 1, hf : 1, xf : 1, pf : 1, nf : 1, cf : 1;
 
+  uint8_t q; // banderas que dejo la ultima instruccion (0 si no las toco)
   uint8_t iff_delay;
   uint8_t interrupt_mode;
   uint8_t int_data;
