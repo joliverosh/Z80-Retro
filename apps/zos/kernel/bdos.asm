@@ -182,7 +182,7 @@ b_bios3:
         cp 5
         jp z,.list
         cp 6
-        jp z,.ao                ; AUXOUT: a los de AOVEC
+        jr z,.ao                ; AUXOUT: a los de AOVEC
         cp 7
         jp z,.aux
         cp 15
@@ -1667,6 +1667,14 @@ b_sfirst:
         ld hl,KFCB
         ld bc,16
         call copy_in
+        ; s2 = 0 salvo con extension '?', como la BDOS 17 de CP/M 2.2
+        ; (clrmodnum): HI-TECH C busca con basura en s2 al expandir *.C
+        ld a,(KFCB+12)
+        cp '?'
+        jr z,.sf
+        xor a
+        ld (KFCB+14),a
+.sf:
         call fcb_sel
         ld a,0FFh
         jp c,ret_a
@@ -1771,17 +1779,17 @@ k_bios: push af                 ; A = funcion
         cp 14
         jp z,.wr
         cp 6
-        jp z,.pun
+        jr z,.pun
         cp 10
-        jp z,.trk
+        jr z,.trk
         cp 11
-        jp z,.sec
+        jr z,.sec
         cp 12
-        jp z,.dma
+        jr z,.dma
         cp 16
-        jp z,.trn
+        jr z,.trn
         cp 17                   ; 17-32: las de CP/M 3 (segunda pagina)
-        jp c,.ff
+        jr c,.ff
         FAR2 x_bioshi
         jp k_sysexit
 .pun:   ld e,c
@@ -2484,7 +2492,7 @@ n_sysinfo:
         ld (hl),d
         ld hl,RECBUF
         ld bc,18
-        jp to_dma
+        jr to_dma
 
 to_dma: ld ix,(CURP)
         ld e,(ix+P_DMA)
@@ -2528,7 +2536,7 @@ n_gettime:
         ret c
         ld hl,RTCBUF
         ld bc,7
-        jp to_dma
+        jr to_dma
 
 n_settime:
         ld ix,(CURP)
