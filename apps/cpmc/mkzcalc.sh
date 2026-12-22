@@ -7,7 +7,19 @@ mkdir -p obj
 CF="-mz80 --std-sdcc11 --opt-code-size"
 XF="--max-allocs-per-node 200000"; [ -n "$FAST" ] && XF=""
 sdasz80 -g -o obj/crt0.rel crt0.s
-sdcc $CF -c cpm.c -o obj/cpm.rel
+# cpm.c con el camino rapido de ZOS (consola por el servicio 46 y espera de teclas
+# durmiendo), de apps/zos/apps/cpmc-zos.patch si cpm.c no lo trae; sin la entrada
+# redirigida, que ZCALC no usa. CPM_LITE: sin pf, freadn ni lo que no hace falta
+cp cpm.c cpm.h obj/
+if ! grep -q iszos cpm.c; then
+  python3 - ../zos/apps/cpmc-zos.patch <<'Y' | patch -s -p3 -d obj
+import sys,re
+for p in re.split(r'(?m)^(?=diff --git )',open(sys.argv[1]).read()):
+    if re.match(r'diff --git a/apps/cpmc/cpm\.[ch] ',p): sys.stdout.write(p)
+Y
+fi
+sed -i '/^static uint8_t sbuf/,/^}/d' obj/cpm.c
+sdcc $CF -DCPM_LITE -c obj/cpm.c -o obj/cpm.rel
 sdasz80 -g -o obj/zcalc_a.rel zcalc_a.s
 sdasz80 -g -o obj/znum_a.rel znum_a.s
 sdasz80 -g -o obj/zcovh.rel zcovh.s

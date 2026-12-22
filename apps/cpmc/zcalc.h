@@ -3,7 +3,7 @@
 #include <string.h>
 #include "cpm.h"
 
-#define VERSION "1.2"            /* tambien en zcalc_a.s y en LEEME.md */
+#define VERSION "1.3"            /* tambien en zcalc_a.s y en LEEME.md */
 
 #define NC 63                    /* columnas */
 #define NR 254                   /* filas */
@@ -82,7 +82,10 @@ uint8_t tok(const char *s, uint8_t *o) __sdcccall(0);
 uint8_t dtok(const uint8_t *t, char *o, uint8_t max) __sdcccall(0);
 void recalc(void);
 extern uint8_t tb[MAXT];
-extern uint8_t modified, dirty;
+/* dirty: hay que volver a dibujar; stale: hay que recalcular (recalc() lo apaga) */
+extern uint8_t modified, dirty, stale;
+#define CHANGED() (modified = dirty = stale = 1)
+void pu(uint16_t v, uint8_t w);
 uint8_t setcell(uint8_t c, uint8_t r, const char *s, uint8_t label);
 void celltext(cell *x, char *o, uint8_t max);
 extern uint8_t am, arow, aat, mc1, mr1, mc2, mr2;

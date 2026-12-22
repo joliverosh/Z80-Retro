@@ -23,7 +23,7 @@ static void cmd_lock(void)
                 if (KIND(x) == K_LAB && !x->n && !x->f) delcell(c, r);
             }
         }
-    modified = dirty = 1;
+    CHANGED();
 }
 /* /O: ordenar las filas de un rango por una columna */
 static uint8_t *srow, *smap, skc, sdesc;   /* en el heap mientras se ordena */
@@ -87,7 +87,7 @@ static void cmd_sort(void)
         }
     zfree(srow);
     rehash();
-    modified = dirty = 1;
+    CHANGED();
 }
 
 /* /K copia un rango al portapapeles (copias de las celdas, fuera de la hoja);

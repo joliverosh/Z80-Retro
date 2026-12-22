@@ -1,4 +1,4 @@
-; zcalc_a.s - lo de ZCALC 1.2 en ensamblador: las formulas, el calculo, las celdas en pantalla (sdcccall 0)
+; zcalc_a.s - lo de ZCALC 1.3 en ensamblador: las formulas, el calculo, las celdas en pantalla (sdcccall 0)
 ; ------------------------------------------------------------------ referencias y formulas
 ; tokens (como en zcalc.c): 0 fin, 1 NUM m(4) e(1), 2 REF cf r, 3 RNG cf1 r1 cf2 r2,
 ; 4 FN id, 5 <=, 6 >=, 7 <>, 8 I8 n; cf = columna (bits 0-5) y $ (6 columna, 7 fila)
@@ -1058,10 +1058,17 @@ _synerr:: .ds   1
 _chk::  .ds     1               ; solo revisar la sintaxis
 _gen::  .ds     1
 _depth:: .ds    1
-_again:: .ds    1
+_stale:: .ds    1               ; algo cambio desde el ultimo recalculo
 _circ:: .ds     1
 pdep:   .ds     1               ; parentesis anidados
-rpass:  .ds     1
+cut:    .ds     1               ; no se paso de 10 celdas de hondo: falta terminar
+ncut:   .ds     1               ; cortes seguidos sin terminar ninguna celda
+pend:   .ds     2               ; la celda mas honda que quedo a medias
+top:    .ds     2               ; la celda por la que se empezo
+pn:     .ds     1               ; celdas en espera en pstk
+pstk:   .ds     2*NPS
+NPS     = 64
+MAXCUT  = 160                   ; de a 9 celdas: mas de las que caben en la memoria
 
         .area   _CODE
 ;              SUM AVG MIN MAX CNT LKP ABS INT RND SQR MOD IF AND OR NOT PI NA ERR ISNA ISERR
@@ -1504,18 +1511,28 @@ evcell: ld      a,4(iy)
         ret     z
         bit     3,4(iy)
         jr      z,ec1x
-        ld      a,4(iy)         ; se llama a si misma
+        ld      a,(cut)         ; se llama a si misma
+        or      a
+        ret     nz
+; ecirc: ERROR en la celda (iy) por referencia circular
+ecirc:  ld      hl,#verr
+        call    stval           ; (libera el texto que tenia)
+        ld      a,4(iy)
         and     #0xCF
         or      #0x10
         ld      4(iy),a
         ld      a,#1
         ld      (_circ),a
         ret
-ec1x:   ld      a,(_depth)
+verr:   .db     V_ERR
+ec1x:   ld      a,(cut)         ; ya hubo un corte: esta pasada no sirve
+        or      a
+        ret     nz
+        ld      a,(_depth)
         cp      #10
         jr      c,ec3x
         ld      a,#1
-        ld      (_again),a
+        ld      (cut),a
         ret
 ec3x:   inc     a
         ld      (_depth),a
@@ -1543,6 +1560,17 @@ ec3x:   inc     a
         pop     hl
         pop     iy
         pop     ix
+        ld      a,(cut)
+        or      a
+        jr      z,ec5x
+        res     3,4(iy)         ; a medias: no se guarda nada
+        ld      hl,(pend)
+        ld      a,h
+        or      l
+        jr      nz,ec6x
+        ld      (pend),iy
+        jr      ec6x
+ec5x:   ld      (ncut),a
         ld      a,(_synerr)
         or      a
         jr      z,ec4x
@@ -1574,7 +1602,7 @@ ec4x:   push    hl
         ldir
         ld      a,(_gen)
         ld      12(iy),a
-        ld      hl,#6
+ec6x:   ld      hl,#6
         add     hl,sp
         ld      sp,hl
         pop     hl
@@ -1642,15 +1670,93 @@ genz:   ld      a,4(iy)
         ret     nz
         ld      12(iy),#0
         ret
+; evtop: calcula la celda (iy) y todo lo que necesita, por larga que sea la
+; cadena. evcell baja hasta 10 celdas (la pila es corta); si hay que bajar mas,
+; corta: la de arriba queda en pstk, se sigue desde la mas honda, y al terminar
+; esa se vuelve a las que esperan. Si pstk se llena se olvida, y se vuelve a
+; bajar desde la primera: lo ya calculado no se repite. Una cadena que baja y
+; baja sin terminar ninguna celda es circular
+evtop:  ld      a,4(iy)
+        and     #7
+        cp      #K_FRM
+        ret     nz
+        ld      a,(_gen)
+        cp      12(iy)
+        ret     z
+        ld      (top),iy
+        xor     a
+        ld      (pn),a
+        ld      (ncut),a
+ez1:    xor     a
+        ld      (cut),a
+        ld      (_depth),a
+        ld      (pdep),a
+        ld      h,a
+        ld      l,a
+        ld      (pend),hl
+        ld      hl,#spool
+        ld      (spp),hl
+        call    evcell
+        ld      a,(cut)
+        or      a
+        jr      nz,ez3
+ez2:    ld      a,(pn)          ; terminada: la ultima de las que esperan
+        or      a
+        jr      z,ez2b
+        dec     a
+        ld      (pn),a
+        call    pidx
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)
+        push    de
+        pop     iy
+        jr      ez1
+ez2b:   ld      iy,(top)
+        ld      a,(_gen)
+        cp      12(iy)
+        ret     z
+        jr      ez1
+ez3:    ld      hl,#ncut
+        inc     (hl)
+        ld      a,(hl)
+        cp      #MAXCUT
+        jr      nc,ez5
+        ld      a,(pn)
+        cp      #NPS
+        jr      c,ez4
+        xor     a
+ez4:    ld      c,a
+        call    pidx
+        push    iy
+        pop     de
+        ld      (hl),e
+        inc     hl
+        ld      (hl),d
+        ld      a,c
+        inc     a
+        ld      (pn),a
+        ld      iy,(pend)
+        jr      ez1
+ez5:    ld      (hl),#0
+        call    ecirc
+        ld      a,(_gen)
+        ld      12(iy),a
+        jr      ez2
+; pidx: HL = &pstk[A]
+pidx:   add     a,a
+        ld      e,a
+        ld      d,#0
+        ld      hl,#pstk
+        add     hl,de
+        ret
 ; void recalc(void)
 _recalc::
         push    ix
         push    iy
         xor     a
         ld      (_circ),a
-        ld      (rpass),a
-rc1x:   xor     a
-        ld      (_again),a
+        ld      (_stale),a
         ld      hl,#_gen
         inc     (hl)
         jr      nz,rc2x
@@ -1658,22 +1764,11 @@ rc1x:   xor     a
         call    forall
         ld      hl,#_gen
         ld      (hl),#1
-rc2x:   xor     a
-        ld      (_depth),a
-        ld      (pdep),a
-        ld      hl,#spool
-        ld      (spp),hl
-        ld      de,#evcell
+rc2x:   ld      de,#evtop
         call    forall
-        ld      a,(_again)
-        or      a
-        jr      z,rc3x
-        ld      hl,#rpass
-        inc     (hl)
-        ld      a,(hl)
-        cp      #30
-        jr      c,rc1x
-rc3x:   pop     iy
+        xor     a
+        ld      (cut),a
+        pop     iy
         pop     ix
         ret
 

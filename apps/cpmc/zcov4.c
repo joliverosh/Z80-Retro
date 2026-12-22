@@ -39,7 +39,8 @@ static void about(void)
         ESC "[11;20H  and MP/M II on the Z80-Retro          "
         ESC "[13;20H  (C) OLIVEROS 2026                     "
         ESC "[15;20H  ");
-    pf("%5u bytes free for cells           " NORM ESC "[18;20HPress any key.", hfree);
+    pu(hfree, 5);
+    pstr(" bytes free for cells           " NORM ESC "[18;20HPress any key.");
     getk();
     pstr(CLS);
     dirty = 1;

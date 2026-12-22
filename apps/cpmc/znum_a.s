@@ -30,28 +30,84 @@ mtmp:   .ds     8               ; el producto mientras se arma
 dvr:    .ds     4               ; el resto de d64x32 antes de ir de a un bit
 
         .area   _CODE
-; zmul16: DE:HL = DE * BC (BC no cambia)
-zmul16:  ld      a,d
-        or      e
+; zmul16: DE:HL = DE * BC (BC no cambia). Dos productos de 8 x 16
+zmul16: ld      a,d
+        or      a
         jr      z,zm3
-        ld      a,b
-        or      c
-        jr      z,zm3
-        ld      hl,#0
-        ld      a,#16
-zm1:    add     hl,hl
-        rl      e
-        rl      d
+        call    zm8             ; D * BC
+        push    hl
+        ld      d,a
+        ld      a,e
+        call    zm8             ; E * BC
+        ld      e,a
+        ld      a,h
+        ex      (sp),hl         ; + (D * BC) << 8
+        add     a,l
+        ld      l,a
+        ld      a,e
+        adc     a,h
+        ld      e,a
         jr      nc,zm2
-        add     hl,bc
-        jr      nc,zm2
-        inc     de
-zm2:    dec     a
-        jr      nz,zm1
+        inc     d
+zm2:    ld      a,l
+        pop     hl
+        ld      h,a
         ret
-zm3:    ld      hl,#0
-        ld      d,h
-        ld      e,l
+zm3:    ld      a,e             ; D = 0
+        call    zm8
+        ld      e,a
+        ret
+; zm8: A:HL = A * BC, sin lazo: el multiplicador sale por arriba de A mientras
+; entra el producto (no cambia BC ni DE)
+zm8:    ld      hl,#0
+        add     hl,hl
+        rla
+        jr      nc,zn0
+        add     hl,bc
+        adc     a,#0
+zn0:
+        add     hl,hl
+        rla
+        jr      nc,zn1
+        add     hl,bc
+        adc     a,#0
+zn1:
+        add     hl,hl
+        rla
+        jr      nc,zn2
+        add     hl,bc
+        adc     a,#0
+zn2:
+        add     hl,hl
+        rla
+        jr      nc,zn3
+        add     hl,bc
+        adc     a,#0
+zn3:
+        add     hl,hl
+        rla
+        jr      nc,zn4
+        add     hl,bc
+        adc     a,#0
+zn4:
+        add     hl,hl
+        rla
+        jr      nc,zn5
+        add     hl,bc
+        adc     a,#0
+zn5:
+        add     hl,hl
+        rla
+        jr      nc,zn6
+        add     hl,bc
+        adc     a,#0
+zn6:
+        add     hl,hl
+        rla
+        jr      nc,zn7
+        add     hl,bc
+        adc     a,#0
+zn7:
         ret
 
 ; void m32x32(uint8_t *r, uint32_t a, uint32_t b): r = a * b, de a 16 bits:
@@ -313,61 +369,94 @@ p64t:   .db 0x00,0xCA,0x9A,0x3B,0x00,0x00,0x00,0x00
         .db 0x00,0x00,0x8A,0x5D,0x78,0x45,0x63,0x01
         .db 0x00,0x00,0x64,0xA7,0xB3,0xB6,0xE0,0x0D
 
-; div10: DEHL = DEHL / 10; A = resto. De a un byte: el resto en A, los bits del
-; cociente entran negados por abajo y se dan vuelta al final de cada byte
-div10:  xor     a
-        ld      b,#8
-dq1:    rl      d
-        rla
-        cp      #10
-        jr      c,dq2
-        sub     #10
-dq2:    djnz    dq1
-        rl      d
-        ld      c,a
-        ld      a,d
-        cpl
-        ld      d,a
-        ld      a,c
-        ld      b,#8
-dq3:    rl      e
-        rla
-        cp      #10
-        jr      c,dq4
-        sub     #10
-dq4:    djnz    dq3
-        rl      e
-        ld      c,a
-        ld      a,e
-        cpl
-        ld      e,a
-        ld      a,c
-        ld      b,#8
-dq5:    rl      h
-        rla
-        cp      #10
-        jr      c,dq6
-        sub     #10
-dq6:    djnz    dq5
-        rl      h
-        ld      c,a
-        ld      a,h
-        cpl
-        ld      h,a
-        ld      a,c
-        ld      b,#8
-dq7:    rl      l
-        rla
-        cp      #10
-        jr      c,dq8
-        sub     #10
-dq8:    djnz    dq7
-        rl      l
-        ld      c,a
-        ld      a,l
-        cpl
+; div10: DEHL = DEHL / 10; A = resto. Sin lazo de bits: 1/10 es casi
+; 3/4 * (1 + 1/16) * (1 + 1/256) * (1 + 1/65536) / 8; el cociente sale justo o
+; con uno de menos, y el resto lo dice
+div10:  ld      a,l
+        push    af
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        ld      b,h
+        ld      c,l
+        push    de
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        add     hl,bc
+        pop     bc
+        ex      de,hl
+        adc     hl,bc
+        ex      de,hl
+        ld      b,h             ; q = n/2 + n/4; q += q >> 4
+        ld      c,l
+        push    de
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        add     hl,bc
+        pop     bc
+        ex      de,hl
+        adc     hl,bc
+        ex      de,hl
+        ld      a,l             ; q += q >> 8
+        add     a,h
         ld      l,a
-        ld      a,c
+        ld      a,h
+        adc     a,e
+        ld      h,a
+        ld      a,e
+        adc     a,d
+        ld      e,a
+        jr      nc,dq1
+        inc     d
+dq1:    add     hl,de           ; q += q >> 16
+        jr      nc,dq2
+        inc     de
+dq2:
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        srl     d
+        rr      e
+        rr      h
+        rr      l
+        ld      a,l             ; resto = n - q * 10 (basta el byte bajo)
+        add     a,a
+        add     a,a
+        add     a,l
+        add     a,a
+        ld      b,a
+        pop     af
+        sub     b
+        cp      #10
+        ret     c
+        sub     #10
+        inc     l
+        ret     nz
+        inc     h
+        ret     nz
+        inc     de
         ret
 ; m10z: Z si DEHL es multiplo de 10, sin dividir: par, y la suma de los bytes
 ; multiplo de 5 (256 = 1 mas un multiplo de 5). No cambia DEHL
@@ -410,23 +499,23 @@ mz4:    sub     #5
 mz5:    pop     bc
         ret
 ; mul10: DEHL = DEHL * 10
-mul10:  add     hl,hl
-        rl      e
-        rl      d
-        ld      (t32),hl
-        ld      (t32+2),de
+mul10:  ld      b,h
+        ld      c,l
+        push    de
         add     hl,hl
         rl      e
         rl      d
         add     hl,hl
         rl      e
         rl      d
-        ld      bc,(t32)
         add     hl,bc
+        pop     bc
         ex      de,hl
-        ld      bc,(t32+2)
         adc     hl,bc
         ex      de,hl
+        add     hl,hl
+        rl      e
+        rl      d
         ret
 ; ge1e9: carry si DEHL < 10^9
 ge1e9:  ld      a,l

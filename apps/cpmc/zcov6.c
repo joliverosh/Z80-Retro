@@ -38,7 +38,7 @@ static void retok(uint8_t id)
         if (!setcell(c, r, eb, 0) && (y = find(c, r))) y->f = f;
     }
     dknm = 0;
-    modified = dirty = 1;
+    CHANGED();
 }
 static uint8_t nfind(const char *s)
 {
@@ -64,7 +64,11 @@ static void cmd_name(void)
     if (k == 'L') {
         pstr(CLS "Range names\n\n");
         for (i = 0; i < nnm; i++)
-            if (nms[i].nm[0]) { dtok(nms[i].t, sb, 40); pf("  %-9s %s\n", nms[i].nm, sb); }
+            if (nms[i].nm[0]) { dtok(nms[i].t, sb, 40); 
+                pstr("  "); pstr(nms[i].nm);
+                for (k = strlen(nms[i].nm); k < 10; k++) putch(' ');
+                pstr(sb); pstr("\n");
+            }
         pstr("\nPress any key.");
         getk();
         pstr(CLS);

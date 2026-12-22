@@ -149,7 +149,7 @@ uint8_t isdig(char c) { return c >= '0' && c <= '9'; }
 /* en zcalc_a.s: la evaluacion de las formulas y el recalculo */
 extern const uint8_t *tp;        /* lo que sigue en la formula */
 extern uint8_t synerr, chk;      /* chk: solo revisar la sintaxis */
-extern uint8_t gen, depth, again, circ;
+extern uint8_t gen, depth, circ;
 void expr(val *v) __sdcccall(0);
 
 /* ================================================================ entradas */
@@ -194,7 +194,7 @@ uint8_t setcell(uint8_t c, uint8_t r, const char *s, uint8_t label)
             memcpy(TOK(x), tb, n);
         }
     }
-    modified = dirty = 1;
+    CHANGED();
     return 0;
 }
 /* lo que hay en la celda como se escribiria */
@@ -243,7 +243,7 @@ static void insdel(uint8_t row, uint8_t at, uint8_t del)
     }
     rehash();
     adjall();
-    modified = dirty = 1;
+    CHANGED();
 }
 /* copia de x en (c, r), con las referencias relativas corridas */
 uint8_t copycell(cell *x, uint8_t c, uint8_t r)
@@ -267,7 +267,7 @@ uint8_t copycell(cell *x, uint8_t c, uint8_t r)
     y->f = f;
     memcpy(y->d, tb, n);
     if (k == K_FRM) { memset(y->d, 0, 6); shiftform(TOK(y), dc, dr); }
-    modified = dirty = 1;
+    CHANGED();
     return 0;
 }
 
@@ -285,6 +285,25 @@ static uint8_t opn[6], win, nohl;
 char fname_[16];
 char sb[90];
 
+/* un numero, con espacios adelante hasta w (sin las divisiones de 32 bits de pf) */
+void pu(uint16_t v, uint8_t w)
+{
+    static const uint16_t p10[4] = { 10000, 1000, 100, 10 };
+    static uint8_t i, d, st;
+    st = 0;
+    for (i = 0; i < 4; i++) {
+        d = '0';
+        while (v >= p10[i]) { v -= p10[i]; d++; }
+        if (d != '0') st = 1;
+        if (st) putch(d);
+        else if (w >= 5 - i) putch(' ');
+    }
+    putch('0' + (uint8_t)v);
+}
+void gotoxy(uint8_t x, uint8_t y)
+{
+    pstr(ESC "["); pu(y, 0); putch(';'); pu(x, 0); putch('H');
+}
 static void layout(void)
 {
     static uint8_t x;
@@ -356,7 +375,7 @@ static void drawgrid(void)
     for (j = 0; j < grows; j++) {
         gotoxy(1, gtop + j);
         if (j >= nvr) { pstr(EOL); continue; }
-        pf(INV "%3u " NORM, vrow[j]);
+        pstr(INV); pu(vrow[j], 3); pstr(" " NORM);
         for (i = 0; i < nvc; i++) {
             cellstr(sb, vcol[i], vrow[j], CW(vcol[i]));
             if (vcol[i] == cc && vrow[j] == cr && !nohl) { pstr(INV); pstr(sb); pstr(NORM); }
@@ -410,7 +429,7 @@ static void drawstat(void)
     pstr(sb);
     if (x) {
         fmtname(x->f, b);
-        if (*b) pf(" /F%s", b);
+        if (*b) { pstr(" /F"); pstr(b); }
         if (x->f & 0x40) pstr(" locked");
         pstr(KIND(x) >= K_NUM ? " (V) " : " (L) ");
         celltext(x, sb, 58);
@@ -418,7 +437,7 @@ static void drawstat(void)
     }
     pstr(EOL);
     gotoxy(64, 1);
-    pf("%c %5u free", (!autoc && dirty) ? '!' : ' ', hfree);
+    pstr(!autoc && stale ? "! " : "  "); pu(hfree, 5); pstr(" free");
 }
 static void line2(const char *s)
 {
@@ -570,7 +589,7 @@ void msg(const char *s)
 {
     msgon = 1;
     gotoxy(1, 2);
-    pf(INV " %s " NORM EOL, s);
+    pstr(INV " "); pstr(s); pstr(" " NORM EOL);
     putch(7);
 }
 
@@ -698,7 +717,7 @@ static void undo(void)
     else if (setcell(cc, cr, ub + (lab != 0), lab)) { msg("Memory full"); return; }
     if (ub[0] && (x = find(cc, cr))) x->f = uf;
     strcpy(ub, ub2); uf = f;
-    modified = dirty = 1;
+    CHANGED();
 }
 /* buscar un texto (sin importar mayusculas) desde el cursor */
 static char fb_[32];
@@ -765,7 +784,7 @@ static void edit(void)
         if (t == 27) return;
         usave();
         lab = eb[0] == '"' ? 1 : eb[0] == '\\' ? 2 : 0;
-        if (!eb[0] && x) { delcell(cc, cr); modified = dirty = 1; return; }
+        if (!eb[0] && x) { delcell(cc, cr); CHANGED(); return; }
         e = setcell(cc, cr, eb + (lab != 0), lab);
         if (!e) return;
         msg(e == 2 ? "Memory full" : "Error in formula");
@@ -780,7 +799,7 @@ static uint8_t command(void)
     static uint8_t k2;
     k = ask("Command: A B C D E F G I K L M N O P R S T V W X - Q ?");
     switch (k) {
-    case 'B': if (!locked()) { usave(); delcell(cc, cr); modified = dirty = 1; } break;
+    case 'B': if (!locked()) { usave(); delcell(cc, cr); CHANGED(); } break;
     case 'F': case 'G': case 'R': case 'M': ovl(OV_CMD, k); break;
     case 'L': case 'O': case 'K': case 'V': ovl(OV_CMD2, k); break;
     case 'N': ovl(OV_NAME, 1); break;
@@ -800,7 +819,7 @@ static uint8_t command(void)
     case 'C':
         if (ask("Clear the whole sheet? (Y/N)") == 'Y') {
             clearall(); memset(cw, 0, sizeof cw); gw = 9; gnf = 1; tcn = trn = 0; fc = fr = cc = cr = 1; nnm = 0;
-            modified = 0; dirty = 1; fname_[0] = 0;
+            modified = 0; dirty = stale = 1; fname_[0] = 0;
         }
         break;
     case 'D': case 'I':
@@ -908,7 +927,7 @@ void main(void)
     dirty = 1;
     for (;;) {
         if (scrollto() || dirty) {
-            if (autoc && dirty) recalc();
+            if (autoc && stale) recalc();
             drawall();
         }
         drawstat();
@@ -926,7 +945,7 @@ void main(void)
         case '>': goto_(); break;
         case '!': recalc(); dirty = 1; break;
         case 12: pstr(CLS); dirty = 1; break;
-        case KDEL: if (!locked()) { usave(); delcell(cc, cr); modified = dirty = 1; } break;
+        case KDEL: if (!locked()) { usave(); delcell(cc, cr); CHANGED(); } break;
         case 21: undo(); break;                     /* ^U */
         case 6: findtxt(); break;                   /* ^F */
         case ';': if (win) { swappane(); dirty = 1; } break;

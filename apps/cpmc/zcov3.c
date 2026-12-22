@@ -124,7 +124,7 @@ static void cmd_move(void)
     FOR_CELLS(x) x->fl &= ~F_MARK;
     (void)c; (void)r;
     rehash();
-    modified = dirty = 1;
+    CHANGED();
 }
 void ovl_entry(uint8_t op)
 {
