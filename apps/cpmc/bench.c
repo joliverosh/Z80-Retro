@@ -1,5 +1,7 @@
 /* BENCH - mide la CPU, la aritmetica, la consola y el disco
-   BENCH [d:]   (el disco: escribe y lee un archivo de 64 KB, BENCH.$$$, y lo borra) */
+   BENCH [d:]   (el disco: escribe y lee un archivo de 64 KB, BENCH.TMP, y lo borra.
+   Hasta la 1.0.5 era BENCH.$$$; ZOS 1.0.6 no graba los .$$$ que se borran
+   enseguida, y no se mediria la tarjeta) */
 #include <string.h>
 #include "cpm.h"
 static uint8_t flags[8191];
@@ -85,10 +87,10 @@ void main(void)
     pstr("\r" ESC "[K  Console output          ");
     dec1(rate(5100, t)); pstr(" chars/s\n");
 
-    if (!a) a = (char *)"BENCH.$$$";
+    if (!a) a = (char *)"BENCH.TMP";
     else {
         static char nm[16];
-        nm[0] = a[0]; nm[1] = ':'; strcpy(nm + 2, "BENCH.$$$");
+        nm[0] = a[0]; nm[1] = ':'; strcpy(nm + 2, "BENCH.TMP");
         a = nm;
     }
     mkfcb(&fb, a);

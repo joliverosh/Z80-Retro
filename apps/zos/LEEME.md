@@ -1,10 +1,29 @@
-# ZOS 1.0.5 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0.6 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
 - **XFER del 11-dic-2026: ya no hace falta RTS/CTS.** En la placa, con un adaptador que no respeta CTS, XFER no pasaba ni el bloque 0, ni a 115200 ni a 230400. En zemu sin control de flujo (`NOFLOW=1`) pasaba lo mismo, y el registro de zemu (`DILOG`, ver abajo) mostró por qué: el núcleo tiene tramos de unos 2000 ciclos con las interrupciones apagadas (el tic, el bucle ocioso, la interrupción de la SIO que despierta al proceso), y a 115200 llega un carácter cada 640 ciclos con una FIFO de 3. Ahora XFER lee y escribe la SIO de su consola directamente (B si es la consola 1; si no, A), con las interrupciones apagadas desde que manda su respuesta (`C`, ACK o NAK) hasta que llega el bloque entero; las vuelve a prender para escribir en el disco, mientras el otro lado espera el ACK. La primera espera del principio también es directa (3 s); las siguientes van por el núcleo, para no parar el sistema si el PC tarda en empezar: si en una de esas llega algo, el bloque llegó a medias, se descarta y se pide de nuevo. Tres Ctrl-C mientras XFER espera (no dentro de un bloque), o uno mientras espera por el núcleo, cancelan. En zemu, sin RTS/CTS: 30 KB por YMODEM a 115200, a 230400 y a 9600, y FORTH.ZIP (126 KB) a 230400, iguales al original. Mientras llega un bloque (unos 90 ms el de 1 KB a 115200) las otras consolas y los programas en segundo plano se detienen, y lo que se escriba en la otra SIO en ese rato se pierde. `tests/xfer.sh` tiene casos nuevos (sin RTS/CTS a 230400, cancelar con Ctrl-C, mandar al PC con `XFER SB`, el PC que empieza tarde). zemu: `PTYBAUD` cambia la velocidad de la pseudoterminal (115200 si no se da), `DILOG=n` anota los tramos de más de n ciclos con las interrupciones apagadas y cada desborde de la SIO con dónde estaba la CPU.
+- **1.0.6 (22-dic-2026): los temporales `.$$$` ya no van a la tarjeta si se borran enseguida, y caminos más cortos para la consola y los registros de 128 bytes.** Probada solo en zemu.
+  - **Los `.$$$` (tuberías, compiladores, editores).** Los datos y la entrada del directorio de un archivo con tipo `$$$` se quedan en la caché mientras corre el programa. Si se borra, sus bloques sucios se olvidan sin escribirlos (`x_discard`, para cualquier archivo que se borra). Si se renombra, primero van sus datos y después el directorio, como siempre. Si queda, se escribe en los segundos que siguen al próximo indicador del shell; `SYNC`, `REBOOT` y la BDOS 48 los escriben en el acto. **Lo que cambia:** un corte de luz antes de eso pierde el `.$$$`; los demás archivos siguen como en la 1.0.5. El borrado sí va a la tarjeta en el acto, porque sus bloques los puede tomar otro archivo. Si la tarjeta ya falló, los `.$$$` vuelven a ir en el acto, para que el programa se entere.
+  - **Consola de a un carácter** (`c_quick`: BDOS 2 y 6, BIOS CONOUT), y registros de la SD (`blkof`, `bptr`): la cuenta del bloque es directa, sin las desviaciones generales del DPB.
+  - **Renombrar (BDOS 23) y cambiar atributos (30) devuelven FF si la tarjeta no pudo grabar el directorio.** Antes decían que sí.
+  - `BENCH` usa `BENCH.TMP`: con `BENCH.$$$` mediría la caché y no la tarjeta (87 KB/s al escribir). El `BENCH.COM` anterior da ese número en la 1.0.6; no es comparable.
+
+  | zemu | 1.0.5 | 1.0.6 |
+  |---|---|---|
+  | BENCH: consola | 2887 car/s | 3155 car/s |
+  | BENCH: leer / escribir 64 KB | 90,3 / 20,6 KB/s | 96,0 / 21,0 KB/s |
+  | `DIR \| WC` | 0,20 s | 0,13 s |
+  | `TYPE BIG.TXT \| WC` (64 KB) | 10,11 s | 8,20 s |
+  | `TYPE BIG.TXT > T.$$$` | 6,45 s | 5,10 s |
+  | `PIP` de 64 KB | 4,10 s | 3,80 s |
+  | `COPY H:*.COM B:` | 19,10 s | 18,66 s |
+  | Leer / escribir de a 128 bytes | 8,51 / 12,51 s | 8,18 / 12,20 s |
+  | FSTORM (12 rondas) | 138,7 s | 129,5 s |
+
+  Prueba nueva: `tests/tmp.sh`, con cortes de luz simulados en medio de tuberías, PIP, COPY, REN y ERA (80 cortes, y en ninguno quedó un bloque en dos archivos). Página 0: 72 bytes libres (borrar y renombrar pasaron a la segunda página, `ren.asm`).
 - **1.0.5 (22-dic-2026): revisión del núcleo. Un error que cruzaba archivos, avisos que faltaban, y más rápido.** Probada solo en zemu. **Conviene actualizar:** el primer error daña datos y está desde antes de la 1.0.
 
   **Confiabilidad**

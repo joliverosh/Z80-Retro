@@ -897,9 +897,88 @@ b_conin:
         jp ret_a
 
 b_conout:
+        ld d,1
+        call c_quick
+        ld hl,0
+        ret nc
         ld a,e
         call c_out
         ld hl,0
+        ret
+
+; c_quick: E = caracter, D = lo que suma a la columna. El camino corto de un
+; caracter imprimible a una consola virtual (BDOS 2 y 6, BIOS CONOUT; 1.0.6):
+; lo de c_out, tty_putc y vc_scr de una vez. Carry si no es ese caso: no hizo
+; nada y conserva DE
+c_quick:
+        ld ix,(CURP)
+        bit 0,(ix+P_RDF)
+        jp nz,.no
+        ld a,(ix+P_FLAGS)
+        and (1<<PF_BIN)|(1<<PF_DEV)
+        jp nz,.no
+        ld a,e
+        cp 20h
+        jp c,.no
+        cp 7Fh
+        jp nc,.no
+        ld iy,TTY0
+        ld a,(ix+P_TTY)
+        or a
+        call nz,tty_ptr
+        ld a,(iy+TT_FLG)        ; ^P o el aviso al shell que espera la orden
+        and 28h
+        jp nz,.no
+        ld a,(VCBUSY)
+        or a
+        jp nz,.no
+        ld a,(VCPG)
+        or a
+        jp z,.no
+        ld l,a
+        ld a,(iy+TT_VC)
+        or a
+        jp z,.no                ; la SIO B: por c_out
+        dec a
+        ld c,a
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld ixl,a
+        ld ixh,0A0h
+        ld a,l
+        out (PG2),a
+        ld a,(ix+VS_EST)
+        or a
+        jr nz,.rs
+        ld a,(ix+VS_COL)
+        cp 80
+        jr nc,.rs
+        add a,(ix+VS_LPL)
+        ld l,a
+        ld a,(ix+VS_LPH)
+        adc a,0
+        ld h,a
+        ld (hl),e
+        inc (ix+VS_COL)
+        ld a,(KW2)
+        out (PG2),a
+        ld a,(iy+TT_COL)
+        add a,d
+        ld (iy+TT_COL),a
+        ld (iy+TT_NL),0
+        ld a,(VCVIS)
+        cp c
+        jr nz,.ok               ; no se ve
+        ld iy,TTY0
+        ld c,e
+        call tty_putc_phys
+.ok:    or a
+        ret
+.rs:    ld a,(KW2)
+        out (PG2),a
+.no:    scf
         ret
 
 b_reader:
@@ -928,8 +1007,10 @@ b_rawio:
         jr z,.st
         cp 0FDh
         jr z,.wait
+        ld d,0
+        call c_quick
         ld a,e
-        call c_rawout
+        call c,c_rawout
         ld hl,0
         ret
 .wait:  call c_inkb
@@ -1703,8 +1784,11 @@ k_bios: push af                 ; A = funcion
         call c_in
         jr .ret
 .conout:
-        ld a,c
-        call c_rawout
+        ld e,c
+        ld d,0
+        call c_quick
+        ld a,e
+        call c,c_rawout
         jr .ret0
 .list:  call lst_out
         jr .ret0

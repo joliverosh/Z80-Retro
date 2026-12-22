@@ -38,7 +38,11 @@ RUNMX   equ TRAMP2-39           ; registros seguidos que quiere quien llama a f_
 RUNN    equ TRAMP2-40           ; los que hizo
 WRLEN   equ TRAMP2-42           ; f_wr: bytes a copiar
 CLAST   equ TRAMP2-44           ; la ultima ranura que dio cache_get
-KDLAST  equ CLAST               ; la mas baja
+TMPF    equ TRAMP2-45           ; 1: la entrada que va a dir_write es de un .$$$
+SKM     equ TRAMP2-46           ; card_sync: que bits mira (D3h salta los temporales, C3h todos)
+SYTA    equ TRAMP2-47           ; 1: sync_due escribe tambien los temporales
+HAST    equ TRAMP2-48           ; 1: puede haber temporales sin escribir
+KDLAST  equ HAST               ; la mas baja
         VAR DRVT, 128           ; 16 unidades x 8
         VAR ALVOWN, NALV        ; unidad de cada vector de asignacion (FF libre)
         VAR ALVRR, 1

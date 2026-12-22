@@ -372,3 +372,62 @@ x_sdstat:
         ret z
         scf
         ret
+
+; x_discard: HL = entrada del directorio (ventana 2) que se va a borrar: sus
+; ranuras sucias se olvidan sin escribirlas (1.0.6). Conserva HL e IX
+x_discard:
+        ld a,(FTYPE)
+        dec a
+        ret nz                  ; solo la tarjeta
+        ld a,(DIRTYN)
+        ld b,a
+        ld a,(SYND)
+        or b
+        ld b,a
+        ld a,(HAST)
+        or b
+        ret z                   ; nada sucio
+        push ix
+        push hl
+        ld a,(FDEV)
+        ld (RFDEV),a
+        ld de,16
+        add hl,de
+        ld b,8
+.b:     ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld a,d
+        or e
+        jr z,.nb
+        CALL0 blk_bad           ; (nunca uno del directorio)
+        jr c,.nb
+        push hl
+        push bc
+        ex de,hl                ; FBASE + 128 + bloque * 4
+        add hl,hl
+        add hl,hl
+        ld de,128
+        add hl,de
+        ld de,(FBASE)
+        add hl,de
+        ld (RFLBA),hl
+        ld a,(FBASE+2)
+        adc a,0
+        ld (RFLBA+2),a
+        ld b,4
+.s:     push bc
+        call rf_find
+        jr c,.ns
+        CALL0 slot_unhash
+        ld (ix+3),0
+.ns:    call rf_inc
+        pop bc
+        djnz .s
+        pop bc
+        pop hl
+.nb:    djnz .b
+        pop hl
+        pop ix
+        ret

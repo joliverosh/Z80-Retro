@@ -815,10 +815,15 @@ sync_due:
         inc l
         bit 6,(hl)
         jr nz,.w
-        ld de,5
+.sk:    ld de,5
         add hl,de
         jr .l
-.w:     dec l
+.w:     bit 4,(hl)              ; un .$$$: solo si el shell ya pide otra orden
+        jr z,.w1
+        ld a,(SYTA)
+        or a
+        jr z,.sk
+.w1:    dec l
         dec l
         dec l
         ld (SYNP),hl
@@ -858,13 +863,29 @@ sync_due:
         ret
 .end:   ld hl,0
         ld (SYNP),hl
-        xor a
+        ld a,l
+        ld (SYTA),a
         ld (SYND),a
+        or a
         ret
         ASSERT low SLOTS == 0
 
 ; cache_sync: escribe todas las ranuras sucias. Carry si alguna fallo
 cache_sync:
+        ld de,4040h             ; D = mascara, E = valor: sucias
+        call sync_all
+        ret c
+        ld (HAST),a             ; (A = 0) tampoco quedan temporales
+        ret
+; fs_sync: al terminar un programa y en la BDOS 13: lo mismo, menos los
+; archivos .$$$ (bit 4), que casi siempre se borran enseguida (1.0.6)
+fs_sync:
+        ld a,(DIRTYN)
+        ld hl,SYND
+        or (hl)
+        ret z                   ; nada sucio
+        ld de,5040h
+sync_all:
         xor a
         ld h,a
         ld l,a
@@ -872,30 +893,49 @@ cache_sync:
         ld (SYND),a
         ld (FERR),a
         ld (DIRTYN),a
-        ld a,(CNPG)
-        or a
-        ret z
-        ld b,a
-        ld ix,SLOTS
-.p:     push bc
-        ld b,32
-.s:     push bc
-        call slot_flush
-        ld de,8
-        add ix,de
-        pop bc
-        djnz .s
-        pop bc
-        djnz .p
+        call sync_scan
         ld a,(FERR)
-        rra
-        ret nc
+        or a
+        ret z                   ; (sin carry, A = 0)
         ld a,1                  ; quedo algo sin escribir
         ld (DIRTYN),a
         ld hl,(TICKS)
         ld (DIRTYT),hl
         scf
         ret
+
+; sync_scan: escribe las ranuras con (estado AND D) = E (FERR = 1 si alguna
+; fallo). 32 ranuras de 8 bytes por pagina: L da la vuelta en cada una
+sync_scan:
+        ld a,(CNPG)
+        or a
+        ret z
+        ld b,a
+        ld hl,SLOTS+3
+.s:     ld a,(hl)
+        and d
+        cp e
+        jr z,.f
+.n:     ld a,l
+        add a,8
+        ld l,a
+        jr nc,.s
+        inc h
+        djnz .s
+        ret
+.f:     push hl
+        push de
+        push bc
+        dec l
+        dec l
+        dec l
+        push hl
+        pop ix
+        call slot_flush
+        pop bc
+        pop de
+        pop hl
+        jr .n
 
 ; cache_forget: A = tarjeta. Olvida (sin escribir) lo que la cache tiene de ella
 cache_forget:
@@ -1012,9 +1052,7 @@ fs_select:
         cp (hl)
         ld a,b
         jr nz,.full
-        ld ix,(FDPB)
-        ld a,(iy+DT_ALV)
-        call alv_addr
+        ld ix,(FDPB)            ; (FALV tampoco cambio)
         or a
         ret
 .full:  ld (FDRV),a
@@ -1422,6 +1460,9 @@ dir_ptr:
 
 ; dir_write: IX = ranura de la entrada cambiada -> a la tarjeta en el acto
 dir_write:
+        ld hl,TMPF
+        ld b,(hl)
+        ld (hl),0
         push ix
         pop hl
         ld a,h
@@ -1432,7 +1473,26 @@ dir_write:
         ret z
         scf
         ret
-.sd:
+.sd:    dec b                   ; la entrada de un .$$$ no va en el acto, ni sus
+        jr nz,.nt               ; datos: lo mas seguro es que se borre (1.0.6)
+        ld a,(ix+3)             ; salvo que la tarjeta haya fallado: entonces va
+        and 3                   ; ya, para que el programa se entere
+        ld e,a
+        ld d,0
+        ld hl,SDOK
+        add hl,de
+        ld a,(hl)
+        or a
+        jr z,.nt
+        ld a,(ix+3)
+        bit 6,a
+        jr nz,.t1               ; (sucia con algo mas: no se marca)
+        or 50h
+.t1:    ld (ix+3),a
+        call tmp_dirty
+        or a
+        ret
+.nt:    res 4,(ix+3)
         res 6,(ix+3)            ; primero los datos de esa tarjeta, despues el
         xor a                   ; directorio: si la tarjeta sale en el medio, un
         ld (FERR),a             ; archivo del directorio no queda sin sus datos
@@ -1444,35 +1504,72 @@ dir_write:
         set 6,(ix+3)
         ld a,(FERR)             ; los datos no se pudieron escribir: el
         rra                     ; directorio queda pendiente
-        ret c
+        jp c,dw_err
         call slot_flush         ; (FERR solo cuenta lo de esta tarjeta)
         ld a,(FERR)
         rra
+        ret nc
+dw_err: call mark_dirty         ; se reintenta en 2 s
+        scf
         ret
 
-; card_sync: A = tarjeta. Escribe sus ranuras sucias (FERR = 1 si alguna fallo)
-card_sync:
-        or 0C0h                 ; valida, sucia, de esa tarjeta
-        ld c,a
-        ld a,(CNPG)
+; is_tmp: HL = el tipo (3 letras) -> Z si es $$$. Cambia A y HL
+is_tmp: ld a,(hl)
+        and 7Fh
+        cp '$'
+        ret nz
+        inc hl
+        ld a,(hl)
+        and 7Fh
+        cp '$'
+        ret nz
+        inc hl
+        ld a,(hl)
+        and 7Fh
+        cp '$'
+        ret
+; dw_kfcb: dir_write de una entrada del archivo de KFCB
+dw_kfcb:
+        ld hl,KFCB+9
+        call is_tmp
+        jp nz,dir_write
+        ld a,1
+        ld (TMPF),a
+        jp dir_write
+; f_dirty: la ranura IX (0: flash o RAM) tiene un registro nuevo de KFCB
+f_dirty:
+        ld a,ixh
         or a
         ret z
-        ld b,a
-        ld ix,SLOTS
-.p:     push bc
-        ld b,32
-.s:     push bc
+        ld hl,KFCB+9
+        call is_tmp
         ld a,(ix+3)
-        and 0C3h
-        cp c
-        call z,slot_flush
-        ld de,8
-        add ix,de
-        pop bc
-        djnz .s
-        pop bc
-        djnz .p
+        jr nz,f_dn
+        or 50h
+        ld (ix+3),a
+tmp_dirty:
+        ld a,1
+        ld (HAST),a
         ret
+f_dn:   or 40h
+        and 0EFh
+        ld (ix+3),a
+        jp mark_dirty
+
+; card_sync: A = tarjeta. Escribe sus ranuras sucias (FERR = 1 si alguna
+; fallo), menos las de los .$$$ si SKM es D3h
+card_sync:
+        or 0C0h                 ; valida, sucia, de esa tarjeta
+        ld e,a
+        ld a,(SKM)
+        ld d,a
+        cp 0C3h
+        jp z,sync_scan
+        ld a,(DIRTYN)           ; nada sucio: ni se busca
+        ld hl,SYND
+        or (hl)
+        ret z
+        jp sync_scan
 
 ; ---------------------------------------------------------------------------
 ;  busqueda en el directorio
@@ -1675,10 +1772,6 @@ s_gone:  db CR,LF,"ZOS: SD",0
 s_gone1: db " removed, ",0
 s_gone2: db " block(s) not written",CR,LF,0
 
-; fs_sync: todo lo pendiente a la tarjeta
-fs_sync:
-        jp cache_sync
-
 ; ============================================================================
 ;  operaciones sobre KFCB (copia del FCB del programa). Devuelven A.
 ; ============================================================================
@@ -1786,7 +1879,7 @@ f_close2:
         jr c,.done
         ld (hl),a
 .done:  pop hl
-        call dir_write
+        call dw_kfcb
         ld a,0FFh
         ret c
         ld a,2                  ; fecha de cambio
@@ -1840,7 +1933,7 @@ f_make2:
         djnz .z
         pop hl
         ; la entrada esta en el directorio: IX es su ranura (de dsearch)
-        call dir_write
+        call dw_kfcb
         push af
         ld hl,(FHWP)
         ld e,(hl)
@@ -1932,45 +2025,7 @@ rof_err:
 
 ; f_delete: A = 0 o FF
 f_delete:
-        call fcb_sel
-        ld a,0FFh
-        ret c
-        call ro_check
-        ld a,0FFh
-        ret c
-        call pat_from_kfcb
-        ld a,'?'
-        ld (PAT+12),a           ; todas las extensiones
-        xor a
-        ld (PATMODE),a
-        ld (SDTMP),a
-        ld a,1
-        ld (ROFLAG),a
-        call rof_scan           ; ninguna de solo lectura ni con clave
-        ld a,0FFh
-        ret c
-        ld hl,0
-.l:     call dsearch
-        jr c,.end
-        ld (hl),0E5h
-        push hl
-        call dir_write
-        pop hl
-        ; libera los bloques
-        ld de,16
-        add hl,de
-        call free_map
-        ld a,1
-        ld (SDTMP),a
-        ld hl,(SIDX)
-        inc hl
-        jr .l
-.end:   ld a,(SDTMP)
-        or a
-        ld a,0FFh
-        ret z
-        FAR2 x_pwdel            ; y sus XFCB
-        xor a
+        FAR2 x_del
         ret
 
 ; free_map: HL = mapa de 16 bytes (ventana 2) -> libera sus bloques
@@ -2013,79 +2068,7 @@ f_rename:
         jr f_ren
 f_attrib:
         ld a,1
-f_ren:  ld (SEQW),a
-        call fcb_sel
-        ld a,0FFh
-        ret c
-        call ro_check
-        ld a,0FFh
-        ret c
-        call pat_from_kfcb
-        ld a,'?'
-        ld (PAT+12),a
-        xor a
-        ld (PATMODE),a
-        ld (SDTMP),a
-        ld a,(SEQW)             ; renombrar: ninguna de solo lectura; y las
-        xor 1                   ; claves (tambien para los atributos)
-        ld (ROFLAG),a
-        call rof_scan
-        ld a,0FFh
-        ret c
-        xor a
-        ld (SDTMP),a
-        ld hl,0
-.l:     call dsearch
-        jr c,.end
-        push hl
-        inc hl
-        ld a,(SEQW)
-        or a
-        jr nz,.at
-        ld de,KFCB+17
-        ex de,hl
-        ld bc,11
-        ldir
-        jr .wr
-.at:    ld de,KFCB+1            ; f1'-f4', t1'-t3' (f5'-f8' son de la llamada,
-        ld b,11                 ; no del archivo: quedan como estaban)
-.ab:    ld a,b
-        sub 4
-        cp 4
-        jr c,.an                ; B = 7..4: f5'..f8'
-        ld a,(de)
-        and 80h
-        ld c,a
-        ld a,(hl)
-        and 7Fh
-        or c
-        ld (hl),a
-.an:    inc hl
-        inc de
-        djnz .ab
-        ld a,(KFCB+6)           ; f6': el conteo de bytes del ultimo registro
-        rla                     ; (CP/M 3): cr del FCB a s1 de la entrada
-        jr nc,.wr
-        ld de,13-12
-        add hl,de               ; HL estaba en +12
-        ld a,(KFCB+32)
-        ld (hl),a
-.wr:    pop hl
-        call dir_write
-        ld a,1
-        ld (SDTMP),a
-        ld hl,(SIDX)
-        inc hl
-        jr .l
-.end:   ld a,(SDTMP)
-        or a
-        ld a,0FFh
-        ret z
-        ld a,(SEQW)             ; renombrar: el XFCB tambien
-        or a
-        jr nz,.e0
-        FAR2 x_pwren
-.e0:    xor a
+f_ren:  FAR2 x_ren
         ret
 
 ; ---------------------------------------------------------------------------
@@ -2134,7 +2117,23 @@ getblk: ld hl,(LREC)
 ; del directorio (AL0/AL1). Lo encontro FUZZ: un FCB con basura leia, y habria
 ; escrito, en cualquier lugar de la tarjeta. Conserva BC, DE y HL.
 blk_bad:
-        push hl
+        ld a,(FTYPE)
+        dec a
+        jr nz,.gen
+        ld a,d                  ; la SD: del 8 al 2015
+        or a
+        jr nz,.hi
+        ld a,e
+        cp 8
+        ret
+.hi:    sub 7
+        jr z,.s7
+        ccf                     ; (menos de 700h, bien; 800h o mas, mal)
+        ret
+.s7:    ld a,0DFh
+        cp e
+        ret
+.gen:   push hl
         ld hl,(FDSM)
         or a
         sbc hl,de
@@ -2167,6 +2166,68 @@ blk_bad:
         ret
 .x:     pop hl
         scf
+        ret
+
+; blkof: lrec_calc y getblk juntas. En la SD (bloques de 2 KB de 16 bits, una
+; extension por entrada: dpb_sd) es directo: cr / 16 da el lugar del mapa
+blkof:  ld a,(FTYPE)
+        dec a
+        jr z,.sd
+        call lrec_calc
+        jp getblk
+.sd:    ld a,(KFCB+32)
+        ld l,a
+        ld h,0
+        ld (LREC),hl
+        rrca
+        rrca
+        rrca
+        and 0Eh
+        add a,low (KFCB+16)
+        ld l,a
+        ld h,high KFCB
+        ld e,(hl)
+        inc l
+        ld d,(hl)
+        dec l
+        ret
+
+; bptr: DE = bloque, LREC, B = 0 leer / 1 no leer -> como rec_ptr. En la SD:
+; bloque de 512 = FBASE + 128 (el OFF de dpb_sd) + DE * 4 + (cr / 4 AND 3)
+bptr:   ld a,(FTYPE)
+        dec a
+        jr z,.sd
+        push bc
+        call absrec
+        pop bc
+        jp rec_ptr
+.sd:    ex de,hl
+        add hl,hl
+        add hl,hl
+        ld a,(LREC)
+        rrca
+        rrca
+        and 3
+        or l
+        ld l,a
+        ld de,128
+        add hl,de
+        ld de,(FBASE)
+        add hl,de
+        ld a,(FBASE+2)
+        adc a,0
+        ld e,a
+        ld a,(FDEV)
+        call cache_get
+        ret c
+        ld a,(LREC)             ; + (cr AND 3) * 128
+        rrca
+        ld l,0
+        rr l
+        and 1
+        add a,h
+        ld h,a
+        or a
         ret
 
 ; absrec: DE = bloque -> HL = registro absoluto (FOFF + bloque<<BSH + (LREC & BLM))
@@ -2255,8 +2316,7 @@ f_readseq:
         or a
         ld a,1
         ret z
-f_rd:   call lrec_calc
-        call getblk
+f_rd:   call blkof
         ld a,d
         or e
         ld a,1
@@ -2264,9 +2324,8 @@ f_rd:   call lrec_calc
         call blk_bad            ; un FCB con basura: ni otro disco ni el directorio
         ld a,1
         ret c
-        call absrec
         ld b,0
-        call rec_ptr
+        call bptr
         ld a,0FFh
         ret c
         ld a,(RDKEEP)           ; el cargador mira el registro en RECBUF
@@ -2363,8 +2422,7 @@ f_writeseq:
         call next_ext
         ld a,1
         ret c
-f_wr:   call lrec_calc
-        call getblk             ; DE = bloque, HL = lugar en KFCB
+f_wr:   call blkof              ; DE = bloque, HL = lugar en KFCB
         ld a,d
         or e
         jr nz,.have
@@ -2419,10 +2477,7 @@ f_wr:   call lrec_calc
         cp (hl)
         jr c,.rd
         inc b
-.rd:    push bc
-        call absrec
-        pop bc
-        call rec_ptr
+.rd:    call bptr
         ld a,0FFh
         ret c
         push ix                 ; del DMA directo al registro en la cache
@@ -2432,7 +2487,7 @@ f_wr:   call lrec_calc
         ld bc,(WRLEN)
         call copy_in
         pop ix
-        call dirty_ix           ; sucio
+        call f_dirty            ; sucio
         ; RC
         ld a,(RUNN)
         ld hl,KFCB+32

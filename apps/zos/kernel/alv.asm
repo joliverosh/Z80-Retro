@@ -102,7 +102,7 @@ al_unlog:
 
 ; x_reset: BDOS 13
 x_reset:
-        CALL0 cache_sync
+        CALL0 fs_sync
         ld b,16
 .u:     push bc
         ld a,b
@@ -220,7 +220,14 @@ x_alclr:
 ; x_promptw: ver n_promptw (bdos.asm), DE = parametro
 x_promptw:
         push de
-        call x_alclr            ; el shell que pide una orden no tiene archivos
+        ld a,(HAST)             ; quedaron .$$$ sin escribir: en 2 s
+        or a
+        jr z,.nt
+        ld (SYTA),a
+        xor a
+        ld (HAST),a
+        CALL0 mark_dirty
+.nt:    call x_alclr            ; el shell que pide una orden no tiene archivos
         CALL0 cur_tty           ; a medio escribir
         pop de
         di

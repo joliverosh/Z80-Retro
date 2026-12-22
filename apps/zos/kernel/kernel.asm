@@ -2015,6 +2015,7 @@ p2beg:
         include "mover2.asm"
         include "alv.asm"
         include "rdrun.asm"
+        include "ren.asm"
 shim_img:                       ; la plantilla del puente: 1024 bytes, aqui
         ENT
         include "shim.asm"

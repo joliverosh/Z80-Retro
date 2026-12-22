@@ -7,6 +7,8 @@
 x_ttyinit:
         ld a,1
         ld (RUNMX),a
+        ld a,0D3h
+        ld (SKM),a
         ld hl,SLOTS
         ld (CLAST),hl
         ld iy,TTY0
