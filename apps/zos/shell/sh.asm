@@ -3598,10 +3598,12 @@ fcbclr: push hl
 ; realdrv: A = unidad del FCB (0 = la actual) -> A = 1-16
 realdrv: or a
         ret nz
-        push bc
+        push hl                 ; (pfcb sigue con HL: COPY sin unidad en el
+        push bc                 ; destino mostraba basura en vez del nombre)
         ld c,25
         call BDOS
         pop bc
+        pop hl
         inc a
         ret
 

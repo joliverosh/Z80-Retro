@@ -102,12 +102,14 @@ P_SRCHP     equ 34          ; 15: patron de la busqueda
 P_NPG       equ 49
 P_START     equ 50          ; 4: tic de arranque
 P_IOERR     equ 54          ; (modo de la busqueda)
-P_WAKE      equ 56          ; 2: tic para despertar
+P_ALOC  equ 55                  ; unidades A-H donde tomo bloques que pueden no estar en el directorio
+P_WAKE  equ 56          ; 2: tic para despertar
 P_RDF       equ 58          ; redireccion: bit0 salida, bit1 entrada, bit2 fin de la entrada
 P_RDOC      equ 59          ; caracteres en el bufer de salida
 P_MSC       equ 61          ; registros por lectura/escritura (BDOS 44; 0 = 1)
 P_RDIC      equ 60          ; siguiente caracter del bufer de entrada (128 = vacio)
 P_CMODE     equ 62          ; modo de consola de CP/M 3 (BDOS 109, byte bajo)
+P_ALOC2 equ 63                  ; lo mismo, I-P (ver alv.asm)
 
 PF_KILL     equ 0
 PF_ROM      equ 1

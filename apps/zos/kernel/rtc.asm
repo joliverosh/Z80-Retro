@@ -98,8 +98,9 @@ rtc_read:
         ld b,7
         ld hl,RTCBUF
 ; rtc_rdn: C = registro, B = cuantos, HL = destino
-rtc_rdn:
-        di
+rtc_rdn:                        ; (con las interrupciones andando: solo el nucleo toca
+                                ; el latch y el I2C aguanta cualquier espera; con DI
+                                ; eran 2 ms y la SIO perdia caracteres; 1.0.5)
         push hl
         push bc
         call i2c_start
@@ -131,13 +132,11 @@ rtc_rdn:
         dec e
         jr nz,.r
         call i2c_stop
-        ei
         or a
         ret
 .err:   pop bc
         pop hl
         call i2c_stop
-        ei
         scf
         ret
 
@@ -148,7 +147,6 @@ rtc_write:
         ld hl,RTCBUF
 ; rtc_wrn: C = registro, B = cuantos, HL = origen
 rtc_wrn:
-        di
         push hl
         push bc
         call i2c_start
@@ -174,11 +172,9 @@ rtc_wrn:
         dec e
         jr nz,.w
         call i2c_stop
-        ei
         or a
         ret
 .err:   call i2c_stop
-        ei
         scf
         ret
 

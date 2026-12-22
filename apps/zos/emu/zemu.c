@@ -53,7 +53,7 @@ static void wr(void *u, uint16_t a, uint8_t v) { int r; uint8_t *p = addr(a, &r)
 typedef struct {
   FILE *f; long nblk;
   int bitn; uint8_t inb, outb;
-  uint8_t cmd[6]; int cmdn;
+  uint8_t cmd[6]; int cmdn; int werr, rerr; uint8_t r2;
   uint8_t resp[600]; int rn, rp;   /* cola de salida */
   int app, idle, wrstate, wrn; uint8_t wbuf[514]; uint32_t waddr;
   int ccs; int present; int cdoff; int dead; unsigned long long cdback;
@@ -73,10 +73,11 @@ static void sd_cmd(sd_t *s) {
   case 55: s->app = 1; sd_q(s, s->idle); break;
   case 58: sd_q(s, s->idle); sd_q(s, s->ccs ? 0xc0 : 0x80); sd_q(s, 0xff); sd_q(s, 0x80); sd_q(s, 0); break;
   case 16: case 59: sd_q(s, s->idle); break;
-  case 13: sd_q(s, 0); sd_q(s, 0); break;
+  case 13: sd_q(s, 0); sd_q(s, s->r2); s->r2 = 0; break;
   case 17: {
     uint32_t blk = s->ccs ? arg : arg / 512; uint8_t b[512];
     if ((long)blk >= s->nblk) { sd_q(s, 0x40); break; }
+    if (s->rerr > 0) { s->rerr--; sd_q(s, 0); sd_q(s, 0xff); sd_q(s, 0x04); break; }   /* token de error (ECC) */
     sd_q(s, 0); sd_q(s, 0xff); sd_q(s, 0xff); sd_q(s, 0xfe);
     fseek(s->f, (long)blk * 512, SEEK_SET); if (fread(b, 1, 512, s->f) != 512) memset(b, 0, 512);
     for (int i = 0; i < 512; i++) sd_q(s, b[i]);
@@ -98,7 +99,8 @@ static void sd_byte(sd_t *s, uint8_t b) {   /* byte recibido; prepara el siguien
   } else if (s->wrstate == 2) {
     s->wbuf[s->wrn++] = b;
     if (s->wrn == 514) {
-      fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f);
+      if (s->werr > 0) { s->werr--; s->r2 = 0x04; } else {
+      fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f); }
       s->wrstate = 0; s->rn = s->rp = 0; sd_q(s, 0xe5); sd_q(s, 0); sd_q(s, 0); sd_q(s, 0xff);
     }
   } else if (s->wrstate == 3) {            /* CMD25: FC = otro bloque, FD = fin */
@@ -107,7 +109,7 @@ static void sd_byte(sd_t *s, uint8_t b) {   /* byte recibido; prepara el siguien
   } else if (s->wrstate == 4) {
     s->wbuf[s->wrn++] = b;
     if (s->wrn == 514) {
-      if ((long)s->waddr < s->nblk) { fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f); }
+      if (s->werr > 0) { s->werr--; s->r2 = 0x04; } else if ((long)s->waddr < s->nblk) { fseek(s->f, (long)s->waddr * 512, SEEK_SET); fwrite(s->wbuf, 1, 512, s->f); fflush(s->f); }
       s->waddr++; s->wrstate = 3; s->rn = s->rp = 0; sd_q(s, 0xe5); sd_q(s, 0); sd_q(s, 0); sd_q(s, 0xff);
     }
   } else if (s->cmdn == 0 && (b & 0xc0) == 0x40) { s->cmd[0] = b; s->cmdn = 1; }
@@ -187,13 +189,14 @@ typedef struct {
 } sio_t;
 static sio_t sio[2];  /* 0 = A, 1 = B */
 static unsigned long long last_out[2];
+static unsigned long long k0, kmax, ksum; static long kn;   /* KLAT=1: ciclos de cada tecla de la SIO A a lo primero que sale */
 static char recent[2][256]; static int recn[2]; static char waitfor[2][128];
 static unsigned long long quiet = 0; static int endq = 3; static int tracesys = 0;
 static int ius_sio = 0, ius_ctc = -1;
 
 static long overruns[2], rxoff[2]; static volatile int stopreq; static unsigned long long lat_since, lat_max; static int lat_pc, lat_pc0, lat_pg, lat_pg0;
 static void on_term(int s) { (void)s; stopreq = 1; }
-static void sio_rx(sio_t *s, uint8_t c) { if (!(s->wr[3] & 1)) { rxoff[s - sio]++; return; } if (s->rxn < 3) s->rx[s->rxn++] = c; else { overruns[s - sio]++; if (getenv("DILOG")) fprintf(stderr, "[ovr ch%d PC=%04X pg0=%02X iff=%d di_desde=%04X hace %llu]\n", (int)(s - sio), cpu.pc, pg[0], cpu.iff1, dpc, cpu.iff1 ? 0ULL : cpu.cyc - d0); } }
+static void sio_rx(sio_t *s, uint8_t c) { if (s == &sio[0] && !k0) k0 = cpu.cyc; if (!(s->wr[3] & 1)) { rxoff[s - sio]++; return; } if (s->rxn < 3) s->rx[s->rxn++] = c; else { overruns[s - sio]++; if (getenv("DILOG")) fprintf(stderr, "[ovr ch%d PC=%04X pg0=%02X iff=%d di_desde=%04X hace %llu]\n", (int)(s - sio), cpu.pc, pg[0], cpu.iff1, dpc, cpu.iff1 ? 0ULL : cpu.cyc - d0); } }
 static uint8_t sio_vec(void) {
   /* prioridad: A rx, A tx, B rx, B tx */
   uint8_t base = sio[1].wr[2]; int sav = sio[1].wr[1] & 4; int code;
@@ -254,7 +257,7 @@ static void pout(z80 *z, uint8_t p, uint8_t v) {
     if (!(s->wr[5] & 8)) { static int w = 0; if (!w++) fprintf(stderr, "[zemu: SIO %c sin transmisor (WR5=%02X)]", 'A' + (int)(s - sio), s->wr[5]); }
     if (s == &sio[1] && ptyfd >= 0) { if (write(ptyfd, &v, 1) < 0) {} } else if (s->out) { fputc(v, s->out); fflush(s->out); }
     { int ch = s - sio; if (recn[ch] < 255) recent[ch][recn[ch]++] = v; else { memmove(recent[ch], recent[ch]+1, 254); recent[ch][254] = v; } recent[ch][recn[ch]] = 0; }
-    last_out[s - sio] = cpu.cyc; if (tracesys) fprintf(stderr, "{tx%d %02X pc=%04X}", (int)(s-sio), v, cpu.pc);
+    last_out[s - sio] = cpu.cyc; if (s == &sio[0] && k0) { unsigned long long l = cpu.cyc - k0; k0 = 0; ksum += l; kn++; if (l > kmax) kmax = l; } if (tracesys) fprintf(stderr, "{tx%d %02X pc=%04X}", (int)(s-sio), v, cpu.pc);
     s->txbusy = 1; s->txip = 0; s->txdone = cpu.cyc + (unsigned long long)(10.0 * mhz * 1e6 / 115200.0);
     break; }
   case 0x82: case 0x83: { sio_t *s = &sio[p == 0x83 ? 0 : 1];
@@ -297,6 +300,10 @@ static int script_feed(sio_t *s, int ch) {
     else if (!strncmp(s->line, "!blip", 5)) { /* !blip n ms: el contacto se abre ms milisegundos */
       int bn = s->line[6] - '0'; if (bn < 0 || bn > 1) bn = 0;
       sd[bn].cdoff = 1; sd[bn].cdback = cpu.cyc + (unsigned long long)(atof(s->line + 8) * mhz * 1000); }
+    /* !werr n k / !rerr n k: los k bloques siguientes no se graban (la tarjeta los acepta y
+       lo dice solo en la CMD13) / no se leen (token de error) */
+    else if (!strncmp(s->line, "!werr", 5) || !strncmp(s->line, "!rerr", 5)) { int bn = s->line[6] - '0'; if (bn < 0 || bn > 1) bn = 0;
+      if (s->line[1] == 'w') sd[bn].werr = atoi(s->line + 8); else sd[bn].rerr = atoi(s->line + 8); }
     else if (!strncmp(s->line, "!dead", 5)) sd[n].dead = 1;
     if (!strncmp(s->line, "!alive", 6)) { sd[n].dead = 0; sd[n].idle = 1; sd[n].ccs = 0; sd[n].cmdn = 0; sd[n].wrstate = 0; sd[n].bitn = 0; }
     if (!strncmp(s->line, "!insert", 7)) { sd[n].present = 1; sd[n].idle = 1; sd[n].ccs = 0; sd[n].cmdn = 0; sd[n].wrstate = 0; sd[n].bitn = 0; }
@@ -321,6 +328,7 @@ done:
 
 static void dumpall(void);
 static unsigned prof[65536], profua[65536]; static unsigned profu, profi; static int doprof;
+static int kstk, ksmin[12];   /* KSTK=1: lo menos que quedo libre en la pila del nucleo de cada proceso */
 static long long now_us(void) { struct timeval tv; gettimeofday(&tv, 0); return tv.tv_sec * 1000000LL + tv.tv_usec; }
 
 int main(int argc, char **argv) {
@@ -357,7 +365,7 @@ int main(int argc, char **argv) {
   if (inter) { tcgetattr(0, &oldt); struct termios t = oldt; cfmakeraw(&t); tcsetattr(0, TCSANOW, &t); raw = 1; atexit(restore);
     fcntl(0, F_SETFL, O_NONBLOCK); rt = 1; }
 
-  noflow = getenv("NOFLOW") != NULL; signal(SIGTERM, on_term); tracesys = getenv("TRACESYS") != NULL; doprof = getenv("PROF") != NULL;
+  noflow = getenv("NOFLOW") != NULL; signal(SIGTERM, on_term); tracesys = getenv("TRACESYS") != NULL; doprof = getenv("PROF") != NULL; kstk = getenv("KSTK") != NULL; for (int i = 0; i < 12; i++) ksmin[i] = 256;
   z80_init(&cpu); cpu.read_byte = rd; cpu.write_byte = wr; cpu.port_in = pin; cpu.port_out = pout;
   long long t0 = now_us(); unsigned long long lastpoll = 0;
   unsigned long long prev = 0;
@@ -386,6 +394,7 @@ int main(int argc, char **argv) {
         const char *m = getenv("BRKM"); if (m) { unsigned ma = strtoul(m, 0, 16); fprintf(stderr, "[mem %04X:", ma); for (int k = 0; k < 32; k++) fprintf(stderr, " %02X", rd(0, (ma + k) & 0xFFFF)); fprintf(stderr, "]\n"); } } }
     int isreti = rd(0, pc) == 0xed && rd(0, pc + 1) == 0x4d;
     z80_step(&cpu);
+    if (kstk && pg[1] == 0x20 && cpu.sp > 0x4000 && cpu.sp <= 0x4C00) { int k = (cpu.sp - 0x4001) >> 8, l = cpu.sp - 0x4000 - k * 256; if (l < ksmin[k]) ksmin[k] = l; }
     if (isreti) { if (ius_sio) ius_sio = 0; else ius_ctc = -1; }
     unsigned long long d = cpu.cyc - prev; prev = cpu.cyc;
     if (doprof) { if ((latch64&1) && pg[0] == 0 && pc < 0x4000) prof[pc] += d; else if (pc >= 0xFC00) prof[pc] += d; else { profu += d; profua[pc] += d; } }
@@ -420,6 +429,8 @@ int main(int argc, char **argv) {
   if (doprof) { FILE *pf = fopen("prof.out", "w"); fprintf(pf, "user %u\n", profu); for (int i = 0; i < 65536; i++) if (prof[i]) fprintf(pf, "%04X %u\n", i, prof[i]); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "u%04X %u\n", i, profua[i]); fclose(pf);
     pf = fopen("profu.out", "w"); for (int i = 0; i < 65536; i++) if (profua[i]) fprintf(pf, "%04X %u\n", i, profua[i]); fclose(pf); }
   fprintf(stderr, "\n[zemu] %.2f s emulados, PC=%04X pg0=%02X\n", cpu.cyc / (mhz * 1e6), cpu.pc, pg[0]);
+  if (kstk) { fprintf(stderr, "[zemu] pila del nucleo, bytes libres:"); for (int i = 0; i < 12; i++) fprintf(stderr, " %d", ksmin[i]); fprintf(stderr, "\n"); }
+  if (kn && getenv("KLAT")) fprintf(stderr, "[zemu] tecla -> eco: %.1f ms en promedio, %.1f ms maximo (%ld)\n", ksum / (mhz * 1000.0) / kn, kmax / (mhz * 1000.0), kn);
   if (lat_max) fprintf(stderr, "[zemu] SIO B: espera maxima %llu ciclos, empezo en PC=%04X pg0=%02X\n", lat_max, lat_pc, lat_pg);
   if (overruns[0] || overruns[1]) fprintf(stderr, "[zemu] SIO desbordes: A %ld, B %ld\n", overruns[0], overruns[1]);
   return 0;

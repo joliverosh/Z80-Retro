@@ -121,26 +121,8 @@ n_xline:
 ; pantalla (si otro proceso escribe en la consola, primero pasa de linea y
 ; la BDOS 6 del shell da una tecla 0); E = 2, solo pregunta; E = 0, ya no.
 ; L <> 0 si alguien habia escrito desde la vez anterior
-n_promptw:
-        push de
-        call cur_tty
-        pop de
-        di
-        ld a,(iy+TT_FLG)
-        and 10h
-        ld l,a
-        res 4,(iy+TT_FLG)
-        ld a,e
-        cp 2                    ; 2: solo preguntar (el shell espera que el
-        jr z,.x                 ; otro termine)
-        res 5,(iy+TT_FLG)
-        res 6,(iy+TT_FLG)
-        or a
-        jr z,.x
-        set 5,(iy+TT_FLG)       ; 1: el indicador esta en la pantalla
-        set 6,(iy+TT_FLG)
-.x:     ei
-        ld h,0
+n_promptw:                      ; (alv.asm)
+        FAR2 x_promptw
         ret
 ; EFh lstec: E = FF cambia el eco a la impresora de la consola (^P), otro
 ; valor solo pregunta -> L = 1 si esta prendido
@@ -553,7 +535,9 @@ b_exit: ld ix,(CURP)
 ; c_in: espera una tecla de la consola del proceso -> A. Si lo matan, termina.
 c_in:   ld ix,(CURP)
         bit 1,(ix+P_RDF)
-        jp nz,rd_getc           ; entrada desde un archivo
+        jr z,c_inkb
+        FAR2 x_inrd             ; entrada desde un archivo
+        ret
 ; c_inkb: siempre del teclado (BDOS 6 y el estado de la consola)
 c_inkb: ld ix,(CURP)
         bit PF_DEVI,(ix+P_FLAGS)
@@ -644,10 +628,12 @@ c_outy: cp 9
 ; sin tocar KW2) y la SIO esperando en RR0 sin interrupcion (lo mismo que
 ; tardaria la interrupcion): unos 400 ciclos en vez de unos 1400.
 ; Usa y respeta los registros alternos (los del programa)
+c_rrun: FAR2 x_rdrun
+        ret
 c_run:  ld (CRDL),a
         ld ix,(CURP)
-        bit 0,(ix+P_RDF)        ; a un archivo
-        ret nz
+        bit 0,(ix+P_RDF)        ; a un archivo: de a tramos tambien (1.0.5)
+        jr nz,c_rrun
         bit PF_DEV,(ix+P_FLAGS)
         ret nz
         push hl
@@ -1084,57 +1070,11 @@ b_version:
 ; ============================================================================
 ;  disco
 ; ============================================================================
-b_reset:
-        call cache_sync
-        call unlog_all
-        ld hl,DRVT+DT_FLG       ; y la BDOS 28 deja de valer (como en CP/M), salvo
-        ld de,8                 ; el solo lectura fijo (H:). Antes quedaba para
-        ld b,16                 ; siempre y para todos los procesos (lo vio FUZZ
-.ro:    bit 2,(hl)              ; en la placa: FSTORM ya no podia escribir)
-        jr nz,.ron
-        res 1,(hl)
-.ron:   add hl,de
-        djnz .ro
-        ld ix,(CURP)
-        ld (ix+P_DRV),0
-        ld (ix+P_DMA),80h
-        ld (ix+P_DMA+1),0
-        ld hl,0
+b_reset:                        ; en la segunda pagina (alv.asm)
+        FAR2 x_reset
         ret
-
-unlog_all:
-        ld hl,DRVT+DT_FLG
-        ld de,8
-        ld b,16
-.l:     res 0,(hl)
-        add hl,de
-        djnz .l
-        ld hl,ALVOWN
-        ld b,NALV
-.a:     ld (hl),0FFh
-        inc hl
-        djnz .a
-        ret
-
-b_rstdrv:                       ; DE = mapa de unidades a olvidar
-        call cache_sync
-        ld b,16
-        ld c,0
-.l:     srl d
-        rr e
-        jr nc,.n
-        ld a,c
-        push bc
-        push de
-        call unlog_drv          ; (deja IY en la unidad)
-        bit 2,(iy+DT_FLG)
-        jr nz,.fx
-        res 1,(iy+DT_FLG)       ; la BDOS 28 deja de valer
-.fx:    pop de
-        pop bc
-.n:     inc c
-        djnz .l
-        ld hl,0
+b_rstdrv:
+        FAR2 x_rstdrv
         ret
 
 ; unlog_drv: A = unidad
@@ -1290,13 +1230,14 @@ fcbop:  push bc
         ld l,a
         ld a,(ERRX)             ; error de CP/M 3: H = su codigo, y el modo de
         or a                    ; error dice si se muestra o se termina
-        jr z,.ne
-        ld (FCBH),a
+        jr nz,.er
+        ld a,(FCBH)
+        ld h,a
+        ret
+.er:    ld h,a                  ; (el mensaje puede dormir y FCBH es de todos)
         push hl
         FAR2 x_bdoserr
         pop hl
-.ne:    ld a,(FCBH)
-        ld h,a
         ret
 .jp:    jp (hl)
 
@@ -1460,36 +1401,47 @@ f_rdmulti:
 f_wrmulti:
         ld hl,f_writeseq_adv
 f_multi:
-        ld (MSFN),hl
         ld ix,(CURP)
         ld a,(ix+P_MSC)
-        or a
-        jr nz,$+3
-        inc a
+        cp 2
+        jp c,.jp                ; uno, lo de siempre: directo (FCBH queda en 0)
+        ld (MSFN),hl
         ld (MSN),a
         xor a
         ld (MSI),a
         ld l,(ix+P_DMA)
         ld h,(ix+P_DMA+1)
         ld (MSDMA),hl
-.l:     ld hl,(MSFN)
+.l:     ld a,(MSN)              ; los que faltan: f_rd y f_wr hacen de una vez
+        ld hl,MSI               ; los que estan seguidos (RUNN)
+        sub (hl)
+        ld (RUNMX),a
+        ld hl,(MSFN)
         call .jp
         or a
         jr nz,.e
+        ld a,(RUNN)
         ld hl,MSI
-        inc (hl)
+        add a,(hl)
+        ld (hl),a
         ld a,(MSN)
         cp (hl)
         jr z,.e                 ; (A = MSN: se corrige abajo)
         ld ix,(CURP)
         ld l,(ix+P_DMA)
         ld h,(ix+P_DMA+1)
-        ld de,128
+        ld a,(RUNN)             ; * 128
+        ld d,a
+        ld e,0
+        srl d
+        rr e
         add hl,de
         ld (ix+P_DMA),l
         ld (ix+P_DMA+1),h
         jr .l
 .e:     ld b,a
+        ld a,1
+        ld (RUNMX),a
         ld a,(MSN)
         ld hl,MSI
         cp (hl)
@@ -1590,75 +1542,7 @@ b_size: ld hl,f_size
         ld b,36
         jp fcbop
 ; f_size: tamano de KFCB en registros, en KFCB+33..35
-f_size: call fcb_sel
-        ld a,0FFh
-        ret c
-        call pat_from_kfcb
-        ld a,'?'
-        ld (PAT+12),a
-        xor a
-        ld (PATMODE),a
-        ld (KFCB+33),a
-        ld (KFCB+34),a
-        ld (KFCB+35),a
-        ld hl,0
-.l:     call dsearch
-        jr c,.end
-        push hl
-        pop ix
-        call .rec               ; C:D:E = registros de esta entrada
-        ; compara con KFCB+33..35 y guarda el mayor
-        ld a,(KFCB+35)
-        cp c
-        jr c,.big
-        jr nz,.nx
-        ld a,(KFCB+34)
-        cp d
-        jr c,.big
-        jr nz,.nx
-        ld a,(KFCB+33)
-        cp e
-        jr nc,.nx
-.big:   ld a,e
-        ld (KFCB+33),a
-        ld a,d
-        ld (KFCB+34),a
-        ld a,c
-        ld (KFCB+35),a
-.nx:    ld hl,(SIDX)
-        inc hl
-        jr .l
-.end:   xor a
-        ret
-; .rec: IX = entrada -> C:D:E = (s2*32+ex)*128 + rc
-.rec:   ld a,(ix+14)
-        and 3Fh
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl               ; s2*32
-        ld a,(ix+12)
-        and 1Fh
-        add a,l
-        ld l,a                  ; + ex (no desborda: s2*32 tiene los 5 bits bajos en 0)
-        ; *128: C:D:E = HL << 7
-        xor a
-        srl h
-        rr l
-        rra                     ; A = bit perdido << 7
-        ld e,a
-        ld d,l
-        ld c,h
-        ld a,(ix+15)
-        add a,e
-        ld e,a
-        ret nc
-        inc d
-        ret nz
-        inc c
+f_size: FAR2 x_fsize
         ret
 
 ; b_sfirst / b_snext
@@ -2053,11 +1937,36 @@ n_spawn:
         ld a,h
         cp high TPATOP
         jr nc,.big
+        cp high (TPATOP-800h)   ; hasta 16 registros de una vez, si caben y el
+        ld a,1                  ; programa (.PRL) tiene mas de los que faltan
+        jr nc,.r1
+        ld hl,(LOADN)
+        ld a,h
+        or a
+        ld a,16
+        jr nz,.r1
+        ld a,l
+        inc a
+        cp 16
+        jr c,.r1
+        ld a,16
+.r1:    ld (RUNMX),a
         call f_readseq_adv
         or a
         jr nz,.eof
+        ld a,(RUNN)
+        ld d,a
+        ld e,0
+        srl d
+        rr e
+        ld b,0
+        ld c,a
+        dec c                   ; (uno ya se resto)
+        ld hl,(LOADN)
+        or a
+        sbc hl,bc
+        ld (LOADN),hl
         ld hl,(LOADA)
-        ld de,128
         add hl,de
         ld (LOADA),hl
         jr .rd
@@ -2065,7 +1974,9 @@ n_spawn:
         call spawn_free
         ld hl,04FFh
         ret
-.eof:   call spawn_restore
+.eof:   ld a,1
+        ld (RUNMX),a
+        call spawn_restore
         ; pagina cero del proceso nuevo
         ld ix,(NEWP)
         ld a,(ix+P_MAP)
@@ -2456,43 +2367,8 @@ n_pinfo:
 ;  +4 ultima, +5 libres, +6 paginas de la cache, +7 reservado,
 ;  +8 tics (4), +12 segundos (4), +16 tics ociosos del ultimo segundo (2)
 n_sysinfo:
-        ld hl,RECBUF
-        ld (hl),ZOSVER
-        inc hl
-        ld (hl),NPROC
-        inc hl
-        ld (hl),TICKHZ
-        inc hl
-        ld (hl),RAM0
-        inc hl
-        ld a,(MAXPG)
-        ld (hl),a
-        inc hl
-        ld a,(NFREE)
-        ld (hl),a
-        inc hl
-        ld a,(CNPG)
-        ld (hl),a
-        inc hl
-        ld (hl),0
-        inc hl
-        ex de,hl
-        di
-        ld hl,TICKS
-        ld bc,4
-        ldir
-        ld hl,UPTIME
-        ld bc,4
-        ldir
-        ld hl,(IDLELAST)
-        ei
-        ex de,hl
-        ld (hl),e
-        inc hl
-        ld (hl),d
-        ld hl,RECBUF
-        ld bc,18
-        jr to_dma
+        FAR2 x_sysinfo
+        ret
 
 to_dma: ld ix,(CURP)
         ld e,(ix+P_DMA)
@@ -2572,36 +2448,7 @@ n_drvinfo:
 
 ; 8Bh dfree: E = unidad -> HL = KB libres (FFFF si no existe)
 n_dfree:
-        ld a,e
-        call fs_select
-        ld hl,0FFFFh
-        ret c
-        ld hl,(FALV)
-        ld de,0                 ; bloques ocupados
-        ld bc,256
-.c:     ld a,(hl)
-        push bc
-        ld b,8
-.b:     rlca
-        jr nc,$+3
-        inc de
-        djnz .b
-        pop bc
-        inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,.c
-        ld hl,(FDSM)
-        inc hl
-        or a
-        sbc hl,de               ; libres
-        ld a,(FBSH)
-        sub 3                   ; bloque de 2^(BSH+7) bytes -> KB: << (BSH-3)
-        ret z
-        ld b,a
-.k:     add hl,hl
-        djnz .k
+        FAR2 x_dfree
         ret
 
 ; 8Ch sleep: DE = tics

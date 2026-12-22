@@ -27,6 +27,18 @@ CRVC    equ TRAMP2-17           ; numero de la consola virtual
 RFLBA   equ TRAMP2-24           ; flush.asm: el bloque (3 bytes)
 RFDEV   equ TRAMP2-25           ; la tarjeta
 RFKW2   equ TRAMP2-26           ; la ventana 2 de antes
+RFST    equ TRAMP2-29           ; el primer bloque de la CMD25 (3 bytes)
+RFCNT   equ TRAMP2-30           ; cuantos bloques lleva
+RFMX    equ TRAMP2-31           ; 0: todo el tramo; n: no mas de n bloques (sync_due)
+SYND    equ TRAMP2-32           ; 1: hay que ir escribiendo lo sucio (lo pone el tic)
+SYNP    equ TRAMP2-34           ; por donde va (0: desde el principio)
+WOKEN   equ TRAMP2-36           ; el ultimo que desperto wakeup
+BOOST   equ TRAMP2-38           ; el que corre primero: le llego una tecla (0 ninguno)
+RUNMX   equ TRAMP2-39           ; registros seguidos que quiere quien llama a f_rd o f_wr
+RUNN    equ TRAMP2-40           ; los que hizo
+WRLEN   equ TRAMP2-42           ; f_wr: bytes a copiar
+CLAST   equ TRAMP2-44           ; la ultima ranura que dio cache_get
+KDLAST  equ CLAST               ; la mas baja
         VAR DRVT, 128           ; 16 unidades x 8
         VAR ALVOWN, NALV        ; unidad de cada vector de asignacion (FF libre)
         VAR ALVRR, 1

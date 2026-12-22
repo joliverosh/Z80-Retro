@@ -10,6 +10,12 @@
 ;
 ;  La tarjeta graba los bloques de una CMD25 de corrido: en la placa la
 ;  espera por bloque (SDBSY en MEM) es mucho menor que con una CMD24 cada uno.
+;
+;  Desde la 1.0.5 el tramo se da por escrito solo cuando la tarjeta termina y
+;  la CMD13 dice que no hubo errores: la respuesta a cada bloque solo dice que
+;  llego bien, y una tarjeta que falla al grabar no avisaba. Si algo falla,
+;  todos los bloques de esa CMD25 vuelven a quedar sucios y van de a uno.
+;  Con RFMX (sync_due) no pasa de tantos bloques: lo demas sigue sucio.
 ; ============================================================================
 RF_MAX  equ 64                  ; bloques por tramo (32 KB)
 
@@ -75,9 +81,21 @@ x_flush:
         or a
         jp nz,.fail             ; no la acepta: de a uno
         call rf_rx
+        ld hl,(RFLBA)           ; donde empieza esta CMD25
+        ld (RFST),hl
+        ld a,(RFLBA+2)
+        ld (RFST+2),a
+        xor a
+        ld (RFCNT),a
+        ld a,(RFMX)
+        ld b,a
+        or a
+        jr nz,.blk
         ld b,RF_MAX
 .blk:   push bc
         res 6,(ix+3)
+        ld hl,RFCNT
+        inc (hl)
         ld a,(ix+6)
         ld (KW2),a
         out (PG2),a
@@ -125,12 +143,15 @@ x_flush:
         jr c,.end
         dec b
         jp nz,.blk
-        call .stop              ; RF_MAX bloques: otra CMD25 desde este
-        jp nc,.multi
-        jr .fail0
+        call .stop              ; el maximo de bloques: otra CMD25 desde este
+        jr c,.fail
+        ld a,(RFMX)
+        or a
+        jp z,.multi
+        jr .x
 .end:   call .stop
         jr nc,.x
-        jr .fail0               ; (los bloques ya se aceptaron: solo se reinicia)
+        jr .fail
 .stop:  ld a,0FDh               ; fin de los datos
         call rf_tx
         call rf_rx              ; (un byte antes de la espera)
@@ -138,18 +159,40 @@ x_flush:
         push af
         call rf_desel
         pop af
-        ret
+        ret c
+        ld a,(RFDEV)
+        jp x_sdstat             ; (carry: hubo un error al grabar)
 .berr:  pop bc
-        set 6,(ix+3)            ; este sigue sucio
 .fail:  call rf_desel           ; la tarjeta se reinicia en el proximo sd_wr
         call rf_unok
-        ; y lo que queda del tramo, de a uno (sd_wr reintenta y avisa)
+        ld hl,(RFST)            ; lo de esta CMD25, sucio otra vez
+        ld (RFLBA),hl
+        ld a,(RFST+2)
+        ld (RFLBA+2),a
+        ld a,(RFCNT)
+        or a
+        jr z,.rest              ; (no la acepto: IX sigue en el primero)
+        ld b,a
+.re:    push bc
+        ld a,(RFDEV)
+        or 80h                  ; valida, sucia o no
+        call rf_findc
+        jr c,.re1
+        set 6,(ix+3)
+.re1:   call rf_inc
+        pop bc
+        djnz .re
+        ld hl,(RFST)
+        ld (RFLBA),hl
+        ld a,(RFST+2)
+        ld (RFLBA+2),a
+        call rf_find
+        jr c,.x
+        ; y el tramo, de a uno (sd_wr reintenta y avisa)
 .rest:  call rf_one
         call rf_inc
         call rf_find
         jr nc,.rest
-        jr .x
-.fail0: call rf_unok
 .x:     ld a,(RFKW2)
         ld (KW2),a
         out (PG2),a
@@ -185,6 +228,11 @@ rf_one: bit 6,(ix+3)
 
 ; rf_find: RFDEV/RFLBA -> IX = su ranura, si esta valida y sucia. Carry si no
 rf_find:
+        ld a,(RFDEV)
+        or 0C0h                 ; valida y sucia, de esa tarjeta
+; rf_findc: lo mismo con A = estado + tarjeta (80h: valida, sucia o no)
+rf_findc:
+        ld c,a
         ld a,(RFLBA)
         ld hl,RFLBA+1
         xor (hl)
@@ -200,9 +248,6 @@ rf_find:
         ld e,(hl)
         inc hl
         ld d,(hl)
-        ld a,(RFDEV)
-        or 0C0h                 ; valida y sucia, de esa tarjeta
-        ld c,a
 .walk:  ld a,d
         or e
         scf
@@ -210,8 +255,11 @@ rf_find:
         push de
         pop ix
         ld a,(ix+3)
-        and 0C3h
+        and c                   ; (los bits de C, y la misma tarjeta)
         cp c
+        jr nz,.nx
+        xor (ix+3)
+        and 3
         jr nz,.nx
         ld hl,(RFLBA)
         ld a,(ix+0)
@@ -303,4 +351,24 @@ rf_tx:  SPIW1
         SPIW1
         SPIW1
         SPIW1
+        ret
+
+; x_sdstat: A = tarjeta que acaba de grabar -> carry si la CMD13 dice que hubo
+; un error (la respuesta a los datos solo dice que llegaron bien)
+x_sdstat:
+        CALL0 sd_sel
+        ld hl,0
+        ld (SDLBA),hl
+        ld (SDLBA+2),hl
+        ld a,13
+        CALL0 sd_cmd            ; R2: dos bytes
+        ld b,a
+        call rf_rx
+        and 0FCh                ; (los bits 0 y 1, tarjeta bloqueada y borrado
+        or b                    ; saltado, no son errores de esta escritura)
+        push af
+        call rf_desel
+        pop af
+        ret z
+        scf
         ret

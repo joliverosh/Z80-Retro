@@ -1,10 +1,47 @@
-# ZOS 1.0.4 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
+# ZOS 1.0.5 — sistema operativo para la Z80 CPU Rev 2.2 y la ZEPHYRUS
 
 Hecho desde cero para nuestras placas: no usa ZLoader, ZIOS ni zlib. Arranca desde la flash, usa toda la RAM (y la de expansión del bus), la flash como disco y como memoria de programa, y la microSD con el mismo formato de siempre: los discos de CP/M 2.2 y de MP/M se leen y escriben tal cual.
 
 **Versiones.** `VER` y el letrero de arranque dicen la versión y la fecha en que se armó (`kernel/version.inc`, la misma para el núcleo y el shell); la llamada 84h (sysinfo) da la versión en su primer byte y la firma en FFDC es `ZOS` más ese byte.
 
 - **XFER del 11-dic-2026: ya no hace falta RTS/CTS.** En la placa, con un adaptador que no respeta CTS, XFER no pasaba ni el bloque 0, ni a 115200 ni a 230400. En zemu sin control de flujo (`NOFLOW=1`) pasaba lo mismo, y el registro de zemu (`DILOG`, ver abajo) mostró por qué: el núcleo tiene tramos de unos 2000 ciclos con las interrupciones apagadas (el tic, el bucle ocioso, la interrupción de la SIO que despierta al proceso), y a 115200 llega un carácter cada 640 ciclos con una FIFO de 3. Ahora XFER lee y escribe la SIO de su consola directamente (B si es la consola 1; si no, A), con las interrupciones apagadas desde que manda su respuesta (`C`, ACK o NAK) hasta que llega el bloque entero; las vuelve a prender para escribir en el disco, mientras el otro lado espera el ACK. La primera espera del principio también es directa (3 s); las siguientes van por el núcleo, para no parar el sistema si el PC tarda en empezar: si en una de esas llega algo, el bloque llegó a medias, se descarta y se pide de nuevo. Tres Ctrl-C mientras XFER espera (no dentro de un bloque), o uno mientras espera por el núcleo, cancelan. En zemu, sin RTS/CTS: 30 KB por YMODEM a 115200, a 230400 y a 9600, y FORTH.ZIP (126 KB) a 230400, iguales al original. Mientras llega un bloque (unos 90 ms el de 1 KB a 115200) las otras consolas y los programas en segundo plano se detienen, y lo que se escriba en la otra SIO en ese rato se pierde. `tests/xfer.sh` tiene casos nuevos (sin RTS/CTS a 230400, cancelar con Ctrl-C, mandar al PC con `XFER SB`, el PC que empieza tarde). zemu: `PTYBAUD` cambia la velocidad de la pseudoterminal (115200 si no se da), `DILOG=n` anota los tramos de más de n ciclos con las interrupciones apagadas y cada desborde de la SIO con dónde estaba la CPU.
+- **1.0.5 (22-dic-2026): revisión del núcleo. Un error que cruzaba archivos, avisos que faltaban, y más rápido.** Probada solo en zemu. **Conviene actualizar:** el primer error daña datos y está desde antes de la 1.0.
+
+  **Confiabilidad**
+  - **Dos programas a la vez podían quedar con los mismos bloques (`alv.asm`).** Los bloques de un archivo que se está escribiendo están marcados solo en el vector de asignación hasta que se cierra o pasa de extensión. Si otro programa llamaba a la BDOS 13 o a la 37 (PIP lo hace al empezar), o si se usaban más de 12 unidades, el vector se rehacía del directorio y esos bloques se daban otra vez, sin aviso. Con dos programas escribiendo 64 KB y otro llamando a la 13, los datos quedaban mal y CHKDSK contaba 42 bloques usados por más de un archivo. Ahora cada proceso anota en qué unidades tomó bloques (`P_ALOC`, `P_ALOC2`) y el vector de una unidad no se olvida mientras otro proceso tenga los suyos ahí. Al matar un programa que escribía, lo que tomó sin cerrar vuelve a quedar libre (antes se perdía hasta la siguiente BDOS 13).
+  - **Una tarjeta que acepta un bloque y no lo graba** ya no pasa en silencio: después de cada escritura (una por CMD25) se pide el estado con la CMD13 y, si hubo error, los bloques vuelven a quedar sucios y se reintentan; si no se puede, `disk error`. Si la CMD25 no terminaba, sus bloques se daban por escritos: ahora también se reintentan. Un token de error al leer se ve en el acto (antes, 4 s por intento).
+  - **Un programa con su propia tabla de interrupciones (registro I o IM 1) ya no cuelga a ZOS** al llamar a la BDOS: el puente repone I = FFh e IM 2. La BIOS no lo hace (el puente quedó sin bytes libres).
+  - **`>` a un disco lleno avisa:** `ZOS: disk full or error, output file incomplete`. Antes lo que no cabía se perdía sin decir nada.
+  - **Leer el reloj ya no apaga las interrupciones** (2 ms: a 115200, unos 25 caracteres), ni el cambio de proceso va entero con ellas apagadas: lo más largo pasa de 15 800 ciclos a 2 900.
+  - **Con `<`, el LF que sigue a un CR no llega al programa** (BDOS 1 y 10, BIOS CONIN), como si se tecleara. Un LF solo (archivos de Unix) sí.
+  - `COPY` sin unidad en el destino mostraba basura en vez del nombre (la copia salía bien). El código de error de CP/M 3 (H) podía cambiar si el mensaje tenía que esperar a la consola.
+
+  **Velocidad**
+  - **La consola responde con la CPU ocupada:** al que le llega una tecla le toca el turno siguiente (`BOOST`). Con tres programas usando toda la CPU, de la tecla al eco pasa de 68 a 6 ms en promedio.
+  - **La escritura diferida va de a 16 bloques** si alguien más quiere la CPU; antes se escribía toda la caché de una vez y las demás consolas esperaban.
+  - Si una interrupción despertaba a un proceso justo antes del `HALT`, esperaba hasta la siguiente (hasta 8 ms).
+  - **Buscar en el directorio:** las 16 entradas de un bloque se miran seguidas, sin pasar por la caché en cada una.
+  - **Leer y escribir varios registros por llamada (BDOS 44)** y cargar programas: de a un bloque de 512 por copia (hasta 2 KB en la flash). Un bloque que se escribe entero no se lee antes.
+  - **La salida a un archivo (`>`) va de a tramos**, como la consola desde la 1.0.4. La última ranura de la caché se mira primero, un registro por llamada no pasa por el lazo de varios, y buscar un bloque libre es más corto.
+
+  | zemu, 7,3728 MHz | 1.0.4 | 1.0.5 |
+  |---|---|---|
+  | `FSTORM D: A 12` (crear, borrar, buscar, escribir al azar) | 212,6 s | 138,7 s |
+  | `TYPE` de 64 KB `>` archivo | 21,2 s | 10,1 s |
+  | Leer 64 KB 8 veces de a 2 KB (en la caché) | 3,3 s | 2,0 s |
+  | Leer 64 KB 8 veces de a 128 | 8,9 s | 8,5 s |
+  | Escribir 64 KB 4 veces de a 128 | 12,8 s | 12,5 s |
+  | `COPY H:*.COM B:` | 21,5 s | 19,0 s |
+  | Cargar MBASIC y salir | 0,20 s | 0,13 s |
+
+  Para hacer lugar pasaron a la segunda página el arranque de la SIO y del CTC, `f_size`, `rd_open`, sysinfo, dfree y las BDOS 13 y 37 (`mover2.asm`, `alv.asm`). Quedan 287 bytes en la página 0 y 2970 en la segunda. De la pila del núcleo (256 bytes por proceso) sobraron siempre 140 o más en todas las pruebas.
+
+  **zemu:** `!werr n k` y `!rerr n k` (los k bloques siguientes no se graban o no se leen), `KSTK=1` (pila del núcleo) y `KLAT=1` (de la tecla al eco).
+
+  **Pruebas:** la regresión, `t_*` y `tests/*.sh` dan lo mismo que la 1.0.4, salvo el orden de lo que sale en segundo plano y las cuentas de la caché. FUZZ (también `/B`), BRIDGE y FSTORM, uno y dos a la vez con RST13, terminan bien y CHKDSK no ve errores. Nueva: `tests/alv.sh`. XFER R recibe 30 KB idénticos con RTS/CTS, sin él y con dos programas usando la CPU (con un emisor XMODEM-1K en Python), y `tests/xfer.sh`, con lrzsz, pasa sus 7 casos.
+
+  **Queda sin resolver:** si un programa borra un archivo que otro está escribiendo, los bloques se liberan igual (no hay bloqueo de archivos como en MP/M), y el CRC de los bloques leídos de la SD no se revisa.
+
 - **1.0.4 (11-dic-2026): la consola de a tramos, las escrituras con CMD25 y menos trabajo por llamada.** Probada solo en zemu, como la 1.0.2 y la 1.0.3.
   - **`c_run`: la salida de la consola de a tramos.** Los imprimibles seguidos (20h–7Eh) van de una vez: cada uno a la pantalla de la consola virtual y, si se ve, al puerto de la SIO esperando RR0, sin pasar por `c_out`, `tty_putc` y `vc_scr` por carácter. Lo que no es imprimible, el fin de línea (columna 80), una secuencia ESC a medias, `^P`, la salida redirigida, DEVICE, el aviso del shell o el anillo de la SIO con algo (`^S` o el transmisor atrasado) cortan el tramo y siguen por el camino de siempre. Los alternos son del programa: `c_run` los guarda y los usa como contadores. La usan la BDOS 9, la BDOS 111 (`c3_pblock`), el servicio 46 de ZIOS (`c_obk`) y `TYPE` del shell (los imprimibles seguidos con la BDOS 111; tabuladores, CR, LF y la paginación con la BDOS 2). La BDOS 2 sigue de a uno: preparar un tramo cuesta más que un carácter.
   - **`k_sysexit` mira de una vez si hay algo que hacer** (tarjeta cambiada, escritura pendiente, error de disco, RESCHED, PF_KILL) y si no vuelve en unos 170 ciclos; antes llamaba a `card_check`, `sync_due` y `k_retcheck` en cada llamada al sistema.

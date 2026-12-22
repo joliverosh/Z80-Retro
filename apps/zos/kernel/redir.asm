@@ -14,7 +14,6 @@ _v3 = _v
         VAR RDN, 1              ; procesos que la usan
         VAR RDMAP, 4
         VAR RDSAV, 2
-        VAR RDERR, 1
         ASSERT _v <= 5C00h        ; 5C00-5EFF: anillos de las consolas virtuales
 
 RO_OFCB equ 0
@@ -119,7 +118,11 @@ rd_oflush:
         call rd_kfcb
         call rd_dma_o
         call f_writeseq_adv
-        ld (RDERR),a
+        or a
+        jr z,.ok
+        ld ix,(CURP)            ; disco lleno o error: se avisa al cerrar
+        set RF_ERR,(ix+P_RDF)   ; (antes se perdia sin decir nada; 1.0.5)
+.ok:
         call rd_undma
         ld e,RO_OFCB
         call rd_sfcb
@@ -194,133 +197,7 @@ rd_getc:
 ; rd_open: abre lo pendiente del proceso que corre. Carry si no se pudo
 ; (A = 1 salida, 2 entrada)
 rd_open:
-        ld ix,(CURP)
-        bit RF_POUT,(ix+P_RDF)
-        jp z,.in
-        res RF_POUT,(ix+P_RDF)
-        ld e,RO_ONAM
-        call rd_name            ; KFCB con el nombre
-        ld ix,(CURP)
-        bit RF_APP,(ix+P_RDF)
-        jr z,.new
-        ; >> : al final del archivo, si existe
-        xor a
-        ld (KFCB+12),a
-        ld (KFCB+32),a
-        call f_open
-        cp 0FFh
-        jr z,.new2
-        call f_size
-        ld hl,(KFCB+33)
-        ld a,h
-        or l
-        jr z,.ok                ; vacio: desde el principio
-        dec hl
-        ld (KFCB+33),hl
-        ld ix,(CURP)
-        call rd_dma_o
-        xor a
-        call f_random
-        or a
-        jr nz,.rerr
-        call f_rd               ; el ultimo registro al bufer
-        push af
-        call rd_undma
-        pop af
-        or a
-        jr nz,.ferr
-        ; donde esta el ^Z
-        ld ix,(CURP)
-        call rd_base
-        inc h
-        ld b,0
-.z:     ld a,(hl)
-        cp 1Ah
-        jr z,.zf
-        inc hl
-        inc b
-        ld a,b
-        cp 128
-        jr c,.z
-        ; sin ^Z: el registro estaba lleno, se sigue en el siguiente
-        ld hl,KFCB+32
-        inc (hl)
-        ld b,0
-.zf:    ld ix,(CURP)
-        ld (ix+P_RDOC),b
-        jr .ok
-.rerr:  call rd_undma
-.ferr:  ld a,1
-        scf
-        ret
-.new:   call f_delete
-        ld e,RO_ONAM
-        call rd_name
-.new2:  xor a
-        ld (KFCB+12),a
-        ld (KFCB+32),a
-        call f_make
-        cp 0FFh
-        ld a,1
-        scf
-        ret z
-        xor a
-        ld (KFCB+32),a
-        ld ix,(CURP)
-        ld (ix+P_RDOC),0
-.ok:    ld e,RO_OFCB
-        call rd_sfcb
-        ld ix,(CURP)
-        set RF_OUT,(ix+P_RDF)
-.in:    ld ix,(CURP)
-        bit RF_PIN,(ix+P_RDF)
-        jr z,.done
-        res RF_PIN,(ix+P_RDF)
-        ld e,RO_INAM
-        call rd_name
-        xor a
-        ld (KFCB+12),a
-        ld (KFCB+32),a
-        call f_open
-        cp 0FFh
-        ld a,2
-        scf
-        ret z
-        ld e,RO_IFCB
-        call rd_sfcb
-        ld ix,(CURP)
-        ld (ix+P_RDIC),128
-        res RF_EOF,(ix+P_RDF)
-        set RF_IN,(ix+P_RDF)
-.done:  or a
-        ret
-
-; rd_name: E = RO_ONAM / RO_INAM -> KFCB con ese nombre (en mayusculas)
-rd_name:
-        ld ix,(CURP)
-        call rd_base
-        ld d,0
-        add hl,de
-        ld de,XBUF
-        ld b,32
-.c:     ld a,(hl)
-        cp 'a'
-        jr c,.u
-        cp 'z'+1
-        jr nc,.u
-        sub 20h
-.u:     ld (de),a
-        inc hl
-        inc de
-        djnz .c
-        ld hl,XBUF
-        ld de,KFCB
-        call parse_fcb
-        ld hl,KFCB+16
-        ld b,20
-.z:     ld (hl),0
-        inc hl
-        djnz .z
+        FAR2 x_rdopen
         ret
 
 ; rd_close: cierra la redireccion del proceso que corre
@@ -352,7 +229,11 @@ rd_close:
         call rd_kfcb
         call f_close
 .ni:    ld ix,(CURP)
+        ld a,(ix+P_RDF)
         ld (ix+P_RDF),0
+        rla                     ; RF_ERR
+        ld hl,s_rdfull
+        call c,cur_puts
         ; nadie mas: se devuelve la pagina
         ld hl,RDN
         dec (hl)
@@ -446,6 +327,7 @@ k_childinit:
         jp sh_start
 
 s_rdout: db "ZOS: cannot create the output file",CR,LF,0
+s_rdfull: db CR,LF,"ZOS: disk full or error, output file incomplete",CR,LF,0
 s_rdin:  db "ZOS: input file not found",CR,LF,0
 
 ; 90h redir: el proceso que llama se redirige.

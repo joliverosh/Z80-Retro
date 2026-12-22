@@ -227,13 +227,13 @@ boot:   di
         ld a,0FFh
         ld i,a
         im 2
-        call tty_init
+        FAR2 x_ttyinit
         FAR2 x_nv_apply         ; velocidades y reloj guardados en la NVRAM
         in a,(IN64)             ; tarjetas puestas al arrancar
         and 18h
         ld (PRESL),a
         ld (PRESC),a
-        call ctc_init
+        FAR2 x_ctcinit
         ld a,QUANTUM
         ld (QUANT),a
         ei
@@ -478,6 +478,10 @@ k_irq_u:
         push iy
         call irq_disp
         call rx_wkflush
+        ei                      ; desde aqui es como una llamada al sistema (el RETI
+                                ; ya se hizo): cambiar de proceso con todo en DI
+                                ; eran 3000 ciclos y a 115200 la SIO pierde
+                                ; caracteres a los 2500 (1.0.5)
         ; vuelta al programa: matar o ceder la CPU
         call k_retcheck
         pop iy
@@ -548,7 +552,7 @@ k_sysexit:
         push hl                 ; lo comun: nada que hacer (1.0.4). Se miran
         push af                 ; los cinco motivos de una vez; si hay alguno,
         ld a,(CARDCHG)          ; el camino de siempre
-        ld hl,DIRTYN
+        ld hl,SYND
         or (hl)
         ld hl,IOERR
         or (hl)
@@ -690,7 +694,20 @@ tick_isr:
         ld hl,CARDCHG
         or (hl)
         ld (hl),a
-.t4b:   ld a,(VCKST)            ; ESC sola: al programa pasado un rato
+.t4b:   ld a,(DIRTYN)           ; algo sucio desde hace mas de 2 s: a escribir
+        or a
+        jr z,.t4y
+        ld hl,(TICKS)
+        ld de,(DIRTYT)
+        or a
+        sbc hl,de
+        ld de,2*TICKHZ
+        or a
+        sbc hl,de
+        jr c,.t4y
+        ld a,1
+        ld (SYND),a
+.t4y:   ld a,(VCKST)            ; ESC sola: al programa pasado un rato
         dec a
         cp 5
         jr nc,.t4d
@@ -858,9 +875,14 @@ swtch:  push af
 .pick:  call sched_pick         ; IX = siguiente o carry
         jr nc,.go
         ei
-        call sync_due           ; sin nada que hacer: lo pendiente a la SD
-        ld a,1
+        call sync_due           ; sin nada que hacer: lo pendiente a la SD, un
+        di                      ; tramo cada vez (NZ: escribio y puede quedar)
+        jr nz,.pick
+        call sched_pick         ; una interrupcion pudo despertar a alguien
+        jr nc,.go               ; mientras tanto: antes esperaba al HALT hasta
+        ld a,1                  ; la siguiente (1.0.5)
         ld (INIDLE),a
+        ei                      ; (EI vale despues del HALT)
         halt
         di
         xor a
@@ -900,7 +922,18 @@ sched_pick:
         ; (con DI: se recorre la tabla sumando PSIZE, sin multiplicar en cada
         ; vuelta; antes eran ~2300 ciclos con 12 procesos y a 115200 la SIO
         ; perdia caracteres)
-        ld a,(RRIDX)
+        ld hl,(BOOST)           ; al que le llego una tecla, primero (1.0.5): con
+        ld a,h                  ; otros usando la CPU esperaba el turno de todos
+        or a
+        jr z,.rr
+        push hl
+        pop ix
+        ld hl,0
+        ld (BOOST),hl
+        ld a,(ix+P_STATE)
+        cp ST_READY
+        ret z                   ; (sin carry)
+.rr:    ld a,(RRIDX)
         ld c,a
         add a,a
         add a,a                 ; *4 (cabe: 11*4)
@@ -1009,6 +1042,7 @@ wakeup: push ix
         cp h
         jr nz,.n
         ld (ix+P_STATE),ST_READY
+        ld (WOKEN),ix
 .n:     add ix,de
         djnz .l
         pop bc
@@ -1051,6 +1085,7 @@ k_exit_cur:
 .nb:
         call rd_close           ; la salida redirigida, al archivo
         call fs_sync            ; lo escrito queda en la tarjeta
+        FAR2 x_alexit           ; sus bloques tomados (alv.asm)
         di
         ld ix,(CURP)
         ; libera sus paginas de RAM, salvo la alta (la usa el nucleo hasta el cambio)
@@ -1196,52 +1231,6 @@ k_kill: call proc_find
 ; ============================================================================
 ;  consolas (SIO)
 ; ============================================================================
-tty_init:
-        ld iy,TTY0
-        ld (iy+TT_DATA),SIOA_D
-        ld (iy+TT_CTL),SIOA_C
-        ld (iy+TT_RXB),high T0RX
-        ld (iy+TT_TXB),high T0TX
-        ld (iy+TT_NUM),0
-        ld iy,TTY1
-        ld (iy+TT_DATA),SIOB_D
-        ld (iy+TT_CTL),SIOB_C
-        ld (iy+TT_RXB),high T1RX
-        ld (iy+TT_TXB),high T1TX
-        ld (iy+TT_NUM),1
-        call vc_ttyinit
-        ld hl,sio_tab_a
-        ld c,SIOA_C
-        call sio_prog
-        ld hl,sio_tab_b
-        ld c,SIOB_C
-        call sio_prog
-        ret
-sio_prog:
-        ld b,(hl)
-        inc hl
-        otir
-        ret
-sio_tab_a:
-        db .e-$-1
-        db 18h                  ; reset del canal
-        db 04h, 0C4h            ; WR4: x64, 1 bit de parada (115200 con 7,3728 MHz)
-        db 03h, 0C1h            ; WR3: rx 8 bits
-        db 05h, 0EAh            ; WR5: tx 8 bits, DTR, RTS
-        db 01h, 18h             ; WR1: int rx (todos); la de tx se prende cuando hace falta (tx_int)
-        db 30h                  ; error reset
-.e:
-sio_tab_b:
-        db .e-$-1
-        db 18h
-        db 04h, 0C4h
-        db 03h, 0C1h
-        db 05h, 0EAh
-        db 02h, 0E0h            ; WR2: vector base E0
-        db 01h, 1Ch             ; WR1: int rx, estado en el vector (la de tx: tx_int)
-        db 30h
-.e:
-
 ; tty_ptr: A = consola (0-4) -> IY
 ; (las cinco estructuras van seguidas, de a 16 bytes)
 tty_ptr:
@@ -1455,8 +1444,19 @@ rx_wkflush:
         ret z
         xor a
         ld (RXWK),a
+        ld h,a
+        ld l,a
+        ld (WOKEN),hl
         ld hl,(RXWKP)
-        jp wakeup
+        call wakeup
+        ld hl,(WOKEN)           ; el que esperaba la tecla corre ya (sched_pick)
+        ld a,h
+        or a
+        ret z
+        ld (BOOST),hl
+        ld a,1
+        ld (RESCHED),a
+        ret
 
 ; ---------------------------------------------------------------------------
 ;  salida por la SIO. Con el anillo vacio la salida es directa y SIN la
@@ -1759,23 +1759,6 @@ kdec0:  xor a
         jr kdec
 
 ; ============================================================================
-;  CTC: tic de 120 Hz en el canal 1
-; ============================================================================
-ctc_init:
-        ld a,0F0h               ; vector base F0 (canal 0)
-        out (CTC0),a
-        ld a,3                  ; canal 0: reloj de la SIO para 9600 (por si un puente lo usa)
-        call ctc0_set
-        ld a,03h                ; canales 2 y 3 detenidos
-        out (CTC2),a
-        out (CTC3),a
-        ld a,0B7h               ; int, temporizador, /256, constante a continuacion
-        out (CTC1),a
-        ld a,240                ; 7372800/256/240 = 120 Hz
-        out (CTC1),a
-        ret
-
-; ============================================================================
 ;  informes del arranque
 ; ============================================================================
 mem_report:
@@ -1999,7 +1982,7 @@ kcopy:  ld (CURW0),a
         ret
         ENT
 tramp_len equ $-tramp_img
-        ASSERT TRAMP+tramp_len <= RFKW2
+        ASSERT TRAMP+tramp_len <= KDLAST
 
 kend:
         ASSERT kend <= 4000h
@@ -2029,6 +2012,9 @@ p2beg:
         include "parse.asm"
         include "mover.asm"
         include "flush.asm"
+        include "mover2.asm"
+        include "alv.asm"
+        include "rdrun.asm"
 shim_img:                       ; la plantilla del puente: 1024 bytes, aqui
         ENT
         include "shim.asm"

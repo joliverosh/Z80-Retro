@@ -55,7 +55,7 @@ c3_errmode:
 
 ; 46: espacio libre de la unidad E: 3 bytes (registros de 128) en el DMA
 c3_dfree:
-        CALL0 n_dfree           ; HL = KB libres
+        call x_dfree           ; HL = KB libres
         ld a,h
         and l
         inc a

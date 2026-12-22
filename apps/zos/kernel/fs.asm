@@ -150,6 +150,8 @@ sd_read:
 .tok:   call spi_rx
         cp 0FEh
         jr z,.data
+        inc a                   ; ni FE ni FF: un token de error, no hay nada
+        jp nz,.err              ; que esperar (eran 4 s por intento; 1.0.5)
         dec bc
         ld a,b
         or c
@@ -281,7 +283,8 @@ sd_write:
         ld de,SDBSY
         call addst
         call sd_desel
-        or a
+        ld a,(SDCARD)           ; y no hubo error al grabar (CMD13, 1.0.5)
+        FAR2 x_sdstat
         ret
 .err:   call sd_desel
         scf
@@ -538,6 +541,22 @@ cg_hash:
 ; escribir entero). Devuelve IX = ranura, HL = su direccion (ventana 2
 ; puesta). Carry si falla la lectura.
 cache_get:
+        ld ix,(CLAST)           ; la ranura de la ultima vez? (de cada 4
+        ld c,a                  ; registros seguidos, 3; 1.0.5)
+        or 80h
+        xor (ix+3)
+        and 83h
+        jr nz,.no
+        ld a,l
+        cp (ix+0)
+        jr nz,.no
+        ld a,h
+        cp (ix+1)
+        jr nz,.no
+        ld a,e
+        cp (ix+2)
+        jp z,.hit2
+.no:    ld a,c
         ld (CG_DEV),a
         ld (CG_LBA),hl
         ld a,e
@@ -569,14 +588,15 @@ cache_get:
         jr nz,.nx
         ld a,(CG_LBA+2)
         cp (ix+2)
-        jr z,.hit
+        jp z,.hit
 .nx:    ld e,(ix+4)
         ld d,(ix+5)
         jr .walk
-.hit:   set 5,(ix+3)
+.hit:   ld (CLAST),ix
+.hit2:  set 5,(ix+3)
         ld hl,CHITS
         call inc32
-        jr slot_map
+        jp slot_map
 .miss:  ld hl,CMISS
         call inc32
         ld b,8                  ; hasta 8 ranuras
@@ -594,7 +614,8 @@ cache_get:
         scf                     ; (IOERR ya dice la unidad)
         ret
 .evict: call slot_unhash
-.free:  ld hl,(CG_LBA)
+.free:  ld (CLAST),ix
+        ld hl,(CG_LBA)
         ld (ix+0),l
         ld (ix+1),h
         ld a,(CG_LBA+2)
@@ -768,24 +789,87 @@ mark_dirty:
         ld (DIRTYT),hl
         ret
 
-; sync_due: si hay algo sucio desde hace mas de 2 s, a la tarjeta
+; sync_due: con SYND (algo sucio desde hace mas de 2 s, lo pone el tic), escribe
+; UN tramo de hasta 16 bloques y vuelve con NZ; las llamadas siguientes siguen
+; donde quedo. Antes escribia toda la cache de una vez y, con una copia grande,
+; las demas consolas se quedaban paradas varios segundos (1.0.5). Z si no
+; habia nada que hacer.
 sync_due:
-        ld a,(DIRTYN)
+        ld a,(SYND)
         or a
         ret z
-        ld hl,(TICKS)
-        ld de,(DIRTYT)
+        ld hl,(SYNP)
+        ld a,h
         or a
-        sbc hl,de
-        ld de,2*TICKHZ
-        or a
-        sbc hl,de
-        ret c
-        ; (sigue en cache_sync)
+        jr nz,.l
+        ld (DIRTYN),a           ; empieza: lo que se ensucie desde ahora cuenta
+        ld h,high SLOTS         ; de nuevo
+        ld l,a
+.l:     ld a,(CNPG)             ; el final: SLOTS + 256 por pagina
+        add a,high SLOTS
+        cp h
+        jr z,.end
+        jr c,.end
+        inc l
+        inc l
+        inc l
+        bit 6,(hl)
+        jr nz,.w
+        ld de,5
+        add hl,de
+        jr .l
+.w:     dec l
+        dec l
+        dec l
+        ld (SYNP),hl
+        push hl
+        pop ix
+        ld hl,FERR
+        ld (hl),0
+        ld a,16
+        ld (RFMX),a
+        call slot_flush
+        xor a
+        ld (RFMX),a
+        ld a,(FERR)
+        rra
+        jr nc,.r                ; (la ranura se mira otra vez: puede seguir sucia)
+        ld hl,(SYNP)            ; fallo: se deja para dentro de 2 s
+        ld de,8
+        add hl,de
+        ld (SYNP),hl
+        call mark_dirty
+.r:     ld hl,PTAB              ; si nadie mas quiere la CPU, se sigue hasta el
+        ld de,PSIZE             ; final (escribir de a poco lo que el programa
+        ld b,NPROC              ; sigue cambiando son bloques escritos de mas)
+.o:     ld a,(hl)
+        cp ST_READY
+        jr nz,.on
+        ld a,(CURP)
+        cp l
+        jr nz,.ret
+        ld a,(CURP+1)
+        cp h
+        jr nz,.ret
+.on:    add hl,de
+        djnz .o
+        jr sync_due
+.ret:   or 1
+        ret
+.end:   ld hl,0
+        ld (SYNP),hl
+        xor a
+        ld (SYND),a
+        ret
+        ASSERT low SLOTS == 0
 
 ; cache_sync: escribe todas las ranuras sucias. Carry si alguna fallo
 cache_sync:
         xor a
+        ld h,a
+        ld l,a
+        ld (SYNP),hl
+        ld (SYND),a
         ld (FERR),a
         ld (DIRTYN),a
         ld a,(CNPG)
@@ -1027,29 +1111,11 @@ login:  ; un vector libre, o el siguiente en turno
         inc hl
         inc c
         djnz .f
-        ld a,(ALVRR)
-        inc a
-        cp NALV
-        jr c,$+3
-        xor a
-        ld (ALVRR),a
-        ld c,a
-        ld e,a
-        ld d,0
+        FAR2 x_alvsteal         ; C = el de una unidad que nadie este escribiendo
+        ret c
+        ld b,0
         ld hl,ALVOWN
-        add hl,de
-        ; la unidad que lo tenia queda sin registrar
-        ld a,(hl)
-        push hl
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,DRVT+DT_FLG
-        add hl,de
-        res 0,(hl)
-        pop hl
+        add hl,bc
 .got:   ld a,(FDRV)
         ld (hl),a
         ld iy,(FDT)
@@ -1213,42 +1279,49 @@ alv_clr:
 
 ; alv_alloc: -> DE = bloque libre (marcado). Carry si el disco esta lleno
 alv_alloc:
-        ld hl,(FALV)
-        ld de,0
+        ld hl,(FDSM)            ; bytes del vector = DSM / 8 + 1 (hasta 256)
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        ld b,l
+        inc b
+        ld hl,(FALV)            ; (empieza en una pagina)
 .l:     ld a,(hl)
-        cp 0FFh
-        jr nz,.byte
-        ld a,e
-        add a,8
-        ld e,a
-        jr nc,$+3
-        inc d
-        inc hl
+        inc a
+        jr nz,.byte             ; hay un bit libre
+        inc l
+        djnz .l
+.no:    scf
+        ret
+.byte:  dec a
+        ld e,l                  ; DE = byte * 8
+        ld d,0
+        ex de,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ex de,hl
+        ld c,80h
+.b:     ld b,a
+        and c
+        ld a,b
+        jr z,.free
+        inc de
+        srl c
+        jr .b
+.free:  or c
+        ld b,a
         push hl
         ld hl,(FDSM)
         or a
         sbc hl,de
         pop hl
-        jr nc,.l
-        scf
-        ret
-.byte:  ld c,80h
-.b:     ld b,a
-        and c
-        jr z,.free
-        ld a,b
-        inc de
-        srl c
-        jr .b
-.free:  push hl
-        ld hl,(FDSM)
-        or a
-        sbc hl,de
-        pop hl
         ret c
-        ld a,b
-        or c
-        ld (hl),a
+        ld (hl),b
+        FAR2 x_alvmark          ; este proceso tiene bloques tomados (alv.asm)
         or a
         ret
 
@@ -1434,27 +1507,48 @@ dsearch:
         add hl,de
         jr z,.in
         ccf
-        ret c                   ; HL > DRM: fin (carry)
+        ret c                   ; HL > limite: fin (carry)
 .in:    call dir_ptr
         ret c
-        ld a,(PATMODE)
-        cp 1
-        ret z                   ; todas
-        ld a,(hl)
+        ; HL = la entrada, IX = su ranura. Las 16 entradas de un bloque de la
+        ; tarjeta estan seguidas en la misma ranura: solo se vuelve a
+        ; dir_ptr al cambiar de bloque (1.0.5; antes, en cada entrada)
+.e:     ld a,(PATMODE)
+        or a
+        jr nz,.modes
+        ld a,(PAT)
+        cp (hl)
+        jr nz,.wild
         cp 0E5h
-        jr nz,.used
-        ld a,(PATMODE)
-        cp 2
+        jr nz,.nm
+.next:  ex de,hl
+        ld hl,(SIDX)
+        inc hl
+        ld a,l
+        and 15
+        jr z,.l
+        ld (SIDX),hl
+        push de
+        ld de,(SLIM)
+        scf                     ; carry si HL <= SLIM
+        sbc hl,de
+        pop de
+        ccf
+        ret c
+        ld hl,32
+        add hl,de
+        jr .e
+.modes: dec a
+        ret z                   ; 1: todas
+        ld a,(hl)               ; 2: una libre
+        cp 0E5h
         ret z
         jr .next
-.used:  ld a,(PATMODE)
-        cp 2
-        jr z,.next
-        ld a,(PAT)
-        cp '?'
-        jr z,.nm
-        cp (hl)
+.wild:  cp '?'                  ; '?' en el usuario: cualquiera, menos libres
         jr nz,.next
+        ld a,(hl)
+        cp 0E5h
+        jr z,.next
 .nm:    push hl
         inc hl
         ld de,PAT+1
@@ -1489,9 +1583,7 @@ dsearch:
         or a
         ret
 .no:    pop hl
-.next:  ld hl,(SIDX)
-        inc hl
-        jr .l
+        jr .next
 
 ; pat_from_kfcb: PAT <- KFCB (usuario del proceso)
 pat_from_kfcb:
@@ -2185,20 +2277,71 @@ f_rd:   call lrec_calc
         ld de,RECBUF
         call ldi128
         ld hl,RECBUF
-.dir:   ld ix,(CURP)            ; de la cache al DMA, directo (copy_x por la
+.dir:   push hl
+        ld hl,KFCB+15           ; hasta donde hay: RC - cr
+        ld a,(KFCB+32)
+        ld c,a
+        ld a,(hl)
+        sub c
+        call run_n              ; BC = bytes: el registro y los que siguen en el
+        pop hl                  ; mismo bloque, si quien llama los quiere
+        ld ix,(CURP)            ; de la cache al DMA, directo (copy_x por la
         ld e,(ix+P_DMA)         ; ventana 0)
         ld d,(ix+P_DMA+1)
-        ld bc,128
         call copy_out
         xor a
         ret
+
+; run_n: A = registros que quedan en la extension (desde cr) -> BC = bytes a
+; copiar de una vez y RUNN = registros: 1, o hasta RUNMX seguidos dentro del
+; bloque (4 en la tarjeta, 8 o 16 en la flash y la RAM; 1.0.5). RUNMX vuelve a 1
+run_n:  ld b,a
+        ld hl,RUNMX
+        ld c,(hl)
+        ld (hl),1
+        dec c
+        jr z,.one
+        inc c
+        ld a,(FTYPE)
+        dec a
+        ld a,3
+        jr z,.t
+        ld a,(FBLM)
+.t:     ld e,a
+        ld a,(LREC)
+        and e
+        inc e
+        neg
+        add a,e                 ; los que faltan para el final del bloque
+        cp c
+        jr c,.a
+        ld a,c
+.a:     cp b
+        jr c,.b
+        ld a,b
+        or a
+        jr z,.one
+.b:     ld b,a                  ; B = n; bytes = n * 128
+        ld c,0
+        srl b
+        rr c
+        dec hl                  ; RUNN
+        ld (hl),a
+        ret
+.one:   dec hl
+        ld (hl),1
+        ld bc,128
+        ret
+        ASSERT RUNN == RUNMX-1
 
 f_readseq_adv:
         call f_readseq
         or a
         ret nz
+f_adv:  ld a,(RUNN)             ; cr, los registros que se hicieron
         ld hl,KFCB+32
-        inc (hl)
+        add a,(hl)
+        ld (hl),a
         xor a
         ret
 
@@ -2244,6 +2387,18 @@ f_wr:   call lrec_calc
         ret c
         ; si el bloque es nuevo y es el primer registro de un bloque de 512,
         ; no hace falta leerlo de la tarjeta (solo escritura secuencial)
+        ld a,(KFCB+32)          ; cuantos de una vez (hasta el final de la
+        ld c,a                  ; extension)
+        ld a,128
+        sub c
+        push de
+        call run_n
+        pop de
+        ld (WRLEN),bc
+        ld a,(RUNN)             ; el bloque de 512 entero: no hay que leerlo
+        cp 4
+        ld b,1
+        jr nc,.rd
         ld b,0
         ld a,(FRESHD)
         ld hl,FDRV
@@ -2274,13 +2429,14 @@ f_wr:   call lrec_calc
         ld ix,(CURP)
         ld e,(ix+P_DMA)
         ld d,(ix+P_DMA+1)
-        ld bc,128
+        ld bc,(WRLEN)
         call copy_in
         pop ix
         call dirty_ix           ; sucio
         ; RC
-        ld a,(KFCB+32)
-        inc a
+        ld a,(RUNN)
+        ld hl,KFCB+32
+        add a,(hl)
         ld hl,KFCB+15
         cp (hl)
         jr c,.nrc
@@ -2296,10 +2452,7 @@ f_writeseq_adv:
         call f_writeseq
         or a
         ret nz
-        ld hl,KFCB+32
-        inc (hl)
-        xor a
-        ret
+        jp f_adv
 
 ; f_random: posiciona KFCB segun r0-r2. A = 0 leer, 1 escribir.
 ; Devuelve A = 0 bien o el codigo de error de CP/M

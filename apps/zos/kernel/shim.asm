@@ -12,6 +12,9 @@ sh_base:
         jp bdos_e               ; FC06: entrada de la BDOS
 
 bdos_e: di
+        ld a,0FFh               ; un programa con su propia IM 2 (o IM 1) no deja al
+        ld i,a                  ; nucleo sin interrupciones (1.0.5)
+        im 2
         ld (SH_USP),sp
         ld a,(SH_KPG)
         out (PG0),a

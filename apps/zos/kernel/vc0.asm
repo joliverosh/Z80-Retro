@@ -29,35 +29,6 @@ vc_init0:
         FAR2 x_vcinit
         ret
 
-; vc_ttyinit: las consolas virtuales (desde tty_init)
-vc_ttyinit:
-        ld iy,TTY0
-        ld (iy+TT_VC),1
-        ld iy,TTY2
-        ld b,3
-        ld c,high VC1RX
-        ld e,2
-.l:     push bc
-        push iy
-        pop hl
-        ld b,16
-.z:     ld (hl),0
-        inc hl
-        djnz .z
-        pop bc
-        ld (iy+TT_DATA),SIOA_D
-        ld (iy+TT_CTL),SIOA_C
-        ld (iy+TT_RXB),c
-        ld (iy+TT_TXB),high T0TX
-        ld (iy+TT_NUM),e
-        ld (iy+TT_VC),e
-        inc c
-        inc e
-        ld a,16
-        add a,iyl
-        ld iyl,a
-        djnz .l
-        ret
 VC1RX   equ 5C00h
 
 ; tty_putc: IY = consola, C = caracter (en modo nucleo). Conserva BC e IY
