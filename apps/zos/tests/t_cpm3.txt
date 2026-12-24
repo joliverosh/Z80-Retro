@@ -1,7 +1,0 @@
-~A>
-COPY *.ASM B:
-~A>
-A:INITDIR B:
-~(Y/N)
-Y
-~A>

@@ -25,6 +25,9 @@ open('zloader_sst39sf040.bin','wb').write(d)
 PY
 echo "OK: zloader/zloader_sst39sf040.bin"
 
+# MBASIC es de Microsoft y no va en el repositorio: si esta en local/MBASIC.COM
+# (git no lo mira) entra en H:
+MB=""; [ -f ../local/MBASIC.COM ] && MB=../local/MBASIC.COM
 # Imagen con el disco en flash (unidad H: de CP/M) con las aplicaciones basicas
 python3 ../tools/mkflashdisk.py zloader_sst39sf040.bin zloader_sst39sf040_fd.bin \
     ../cpmtools/download.hex ../images/cpm22apps.pkg ../cpmtools/format.hex \
@@ -32,5 +35,5 @@ python3 ../tools/mkflashdisk.py zloader_sst39sf040.bin zloader_sst39sf040_fd.bin
     ../apps/mat/PRIMOS.COM ../apps/mat/PRIMOS7.COM ../apps/mat/PRIMOS8.COM ../apps/mat/bombe/BOMBE.COM \
     ../apps/basic/bas/*.BAS \
     ../apps/actio/com/SIEVE.COM ../apps/actio/com/GUESS.COM ../apps/actio/com/FUNCS.COM ../apps/actio/com/SIXTEEN.COM \
-    -u3 ../apps/cpm3/cpm3.pkg > mkflashdisk.log && \
+    $MB -u3 ../apps/cpm3/cpm3.pkg > mkflashdisk.log && \
     echo "OK: zloader/zloader_sst39sf040_fd.bin (con disco en flash)"

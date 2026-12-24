@@ -86,3 +86,10 @@ emulator/
 # And vscode directory now I'm having to change editor!
 .vscode/
 __pycache__/
+
+# programas de terceros que cada quien pone (MBASIC.COM)
+local/
+
+# restos de cuando ZOS se armaba aqui (ahora: joliverosh/opifex-zos)
+apps/zos/*
+!apps/zos/LEEME.md
