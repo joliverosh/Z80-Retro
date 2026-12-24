@@ -1900,6 +1900,9 @@ f_make: xor a
         call ro_check
         ld a,0FFh
         ret c
+        FAR2 x_uluse            ; otro lo esta escribiendo (uselock.asm)
+        ld a,0FFh
+        ret c
 f_make2:
         ld a,2
         ld (PATMODE),a
@@ -2007,7 +2010,7 @@ rof_scan:
         bit 7,(hl)
         pop hl
         jr nz,rof_err
-.p:     FAR2 x_pwent            ; y la clave, si el disco las tiene
+.p:     FAR2 x_rofent           ; y la clave, si el disco las tiene
         ret c
         ld hl,(SIDX)
         inc hl
@@ -2021,6 +2024,11 @@ rof_err:
         ld a,3
         ld (ERRX),a
         scf
+        ret
+
+; f_closeu: la BDOS 16: f_close, y el archivo ya no se esta escribiendo
+f_closeu:
+        FAR2 x_close
         ret
 
 ; f_delete: A = 0 o FF
@@ -2497,8 +2505,11 @@ f_wr:   call blkof              ; DE = bloque, HL = lugar en KFCB
         jr c,.nrc
         ld (hl),a
 .nrc:   ld hl,KFCB+14
+        bit 7,(hl)
         res 7,(hl)              ; escrito
-        xor a
+        jr z,.um
+        FAR2 x_ulmark           ; (el primero desde que se abrio: uselock.asm)
+.um:    xor a
         ret
 
 f_writeseq_adv:

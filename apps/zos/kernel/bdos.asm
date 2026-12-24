@@ -1393,7 +1393,7 @@ f_wxfcb:
         FAR2 x_wxfcb
         ret
 b_close:
-        ld hl,f_close
+        ld hl,f_closeu
         ld b,33
         jp fcbop
 b_make: ld hl,f_make

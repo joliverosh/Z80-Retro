@@ -3480,7 +3480,13 @@ copy1:  ; origen
         ld c,19
         ld de,CFD
         call BDOS
-        ld c,22
+        inc a                   ; FF con H = 0: no estaba
+        jr nz,.mk
+        ld a,h
+        or a
+        scf
+        ret nz                  ; R/O o lo escribe otro: ya lo dijo la BDOS
+.mk:    ld c,22
         ld de,CFD
         call BDOS
         cp 0FFh

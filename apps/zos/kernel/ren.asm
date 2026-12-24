@@ -30,6 +30,9 @@ x_ren:  ld (SEQW),a
 .l:     CALL0 dsearch
         jr c,.end
         push hl
+        ld a,(SEQW)             ; con su nombre nuevo no se anota
+        or a
+        call z,ul_rel
         inc hl
         ld a,(SEQW)
         or a
@@ -109,6 +112,7 @@ x_del:
         ld hl,0
 .l:     CALL0 dsearch
         jr c,.end
+        call ul_rel
         call x_discard          ; lo suyo que no se escribio ya no hace falta
         ld (hl),0E5h
         push hl

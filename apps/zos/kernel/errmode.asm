@@ -2,7 +2,7 @@
 ;  ZOS - errores de CP/M 3 (segunda pagina)
 ;
 ;  Las llamadas con FCB anotan en ERRX el error de CP/M 3 (2 disco R/O,
-;  3 archivo R/O, 4 unidad que no hay, 7 clave); vuelven con A = FF y H = el codigo.
+;  3 archivo R/O, 4 unidad que no hay, 5 lo escribe otro, 7 clave); vuelven con A = FF y H = el codigo.
 ;  Segun el modo de error del programa (BDOS 45, SCB+4Bh):
 ;    FF   solo vuelve
 ;    FE   lo muestra y vuelve
@@ -38,6 +38,9 @@ x_bdoserr:
         jr z,.m
         ld hl,s_e4
         cp 4
+        jr z,.m
+        ld hl,s_e5
+        cp 5
         jr z,.m
         ld hl,s_e7
         cp 7
@@ -122,6 +125,7 @@ s_e1:   db "Disk I/O",0
 s_e2:   db "Read/Only Disk",0
 s_e3:   db "Read/Only File",0
 s_e4:   db "Invalid Drive",0
+s_e5:   db "File Currently Open",0
 s_e7:   db "Password Error",0
 s_cpmfn:   db CR,LF,"BDOS Function = ",0
 s_cpmfile: db " File = ",0

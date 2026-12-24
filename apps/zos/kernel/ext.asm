@@ -820,6 +820,8 @@ x_format:
 x_ftrunc:                       ; (la unidad ya esta elegida y su DPB en TRDPB)
         CALL0 ro_check
         jp c,.bad
+        call x_uluse
+        jp c,.bad
         ld a,(KFCB+33)          ; TRRC = (r0 & 7F) + 1
         ld c,a
         and 7Fh

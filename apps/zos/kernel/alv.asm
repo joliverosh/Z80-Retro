@@ -32,6 +32,7 @@ al_mask:
 
 ; x_alvmark: el proceso que corre tomo un bloque de FDRV. Conserva DE
 x_alvmark:
+        call x_ulmark           ; y ese archivo se esta escribiendo
         push de
         ld a,(FDRV)
         call al_mask
@@ -189,6 +190,7 @@ x_alvsteal:
 
 ; x_alexit: termina el proceso que corre
 x_alexit:
+        call x_ulexit
         ld ix,(CURP)
         ld a,(ix+P_ALOC)
         or (ix+P_ALOC2)
@@ -227,7 +229,8 @@ x_promptw:
         xor a
         ld (HAST),a
         CALL0 mark_dirty
-.nt:    call x_alclr            ; el shell que pide una orden no tiene archivos
+.nt:    call x_ulexit
+        call x_alclr            ; el shell que pide una orden no tiene archivos
         CALL0 cur_tty           ; a medio escribir
         pop de
         di
