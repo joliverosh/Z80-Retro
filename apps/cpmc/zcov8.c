@@ -52,6 +52,22 @@ static void d2n(const uint8_t *d, num *v)
 }
 static uint16_t w16(const uint8_t *p) { return p[0] | (uint16_t)p[1] << 8; }
 
+/* los numeros de una formula, de double a num (en los primeros 5 de sus 8 bytes) */
+static void fnums(uint8_t *p, uint8_t *e)
+{
+    static uint8_t op;
+    static num v;
+    while (p < e) {
+        op = *p++;
+        if (op == 0) { d2n(p, &v); memcpy(p, &v, 5); p += 8; }
+        else if (op == 1) p += 4;
+        else if (op == 2) p += 8;
+        else if (op == 3) return;
+        else if (op == 5) p += 2;
+        else if (op == 6) { while (p < e && *p++) ; }
+        else if (op == 48 || (op >= 80 && op <= 84) || op == 87 || op == 88) p++;   /* cuantos argumentos */
+    }
+}
 static uint8_t wks(const char *name)
 {
     static uint8_t c, r, n, e, i;
@@ -85,6 +101,7 @@ static uint8_t wks(const char *name)
                     *(uint8_t **)p = wkl; wkl = p;
                     p[2] = c; p[3] = r; p[4] = rl - 15;
                     memcpy(p + 5, rb + 15, rl - 15);
+                    fnums(p + 5, p + rl - 10);
                 }
             }
             if (n) {

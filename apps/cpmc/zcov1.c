@@ -61,7 +61,7 @@ static uint8_t loadfile(const char *name)
     }
     fclose(&inf);
     strncpy(fname_, name, 15);
-    recalc();
+    stale = 2; dirty = 1;
     modified = 0;
     dirty = 1;
     return bad ? bad + 1 : 0;

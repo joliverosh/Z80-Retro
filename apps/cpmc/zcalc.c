@@ -139,7 +139,8 @@ enum { F_SUM, F_AVG, F_MIN, F_MAX, F_COUNT, F_LOOKUP, F_ABS, F_INT, F_ROUND, F_S
        F_PMT, F_PV, F_FV, F_NPV, F_IRR, F_DATE, F_TODAY, F_NOW, F_YEAR, F_MONTH, F_DAY,
        F_SIN, F_COS, F_TAN, F_ATAN, F_LN, F_EXP, F_LOG,
        F_LEFT, F_RIGHT, F_MID, F_LEN, F_UPPER, F_LOWER, F_PROPER, F_TRIM, F_VALUE, F_STRING,
-       F_FIND, F_REPEAT, F_CHAR, F_CODE, F_EXACT, F_ISSTR, F_ISNUM, NFN };
+       F_FIND, F_REPEAT, F_CHAR, F_CODE, F_EXACT, F_ISSTR, F_ISNUM };
+/* las de la 1.4, de F_EDATE (55) en adelante: zcalc_a.s y zfun.c */
 /* los nombres y los argumentos de cada una estan en zcalc_a.s */
 
 uint8_t isup(char c) { return c >= 'A' && c <= 'Z'; }
@@ -149,7 +150,8 @@ uint8_t isdig(char c) { return c >= '0' && c <= '9'; }
 /* en zcalc_a.s: la evaluacion de las formulas y el recalculo */
 extern const uint8_t *tp;        /* lo que sigue en la formula */
 extern uint8_t synerr, chk;      /* chk: solo revisar la sintaxis */
-extern uint8_t gen, depth, circ;
+extern uint8_t gen, depth;
+extern uint16_t spmin;
 void expr(val *v) __sdcccall(0);
 
 /* ================================================================ entradas */
@@ -436,8 +438,8 @@ static void drawstat(void)
         pstr(sb);
     }
     pstr(EOL);
-    gotoxy(64, 1);
-    pstr(!autoc && stale ? "! " : "  "); pu(hfree, 5); pstr(" free");
+    gotoxy(65, 1);
+    pstr(circ ? "CIRC " : !autoc && stale ? "!    " : "     "); pu(hfree, 5); pstr(" free");
 }
 static void line2(const char *s)
 {
@@ -793,11 +795,15 @@ static void edit(void)
 }
 
 
+static void autosum(void)
+{
+    if (!locked()) { usave(); ovl(OV_TOOL, 1); }
+}
 static uint8_t command(void)
 {
     static uint8_t k;
     static uint8_t k2;
-    k = ask("Command: A B C D E F G I K L M N O P R S T V W X - Q ?");
+    k = ask("Command: A B C D E F G I K L M N O P R S T U V W X - Q ?");
     switch (k) {
     case 'B': if (!locked()) { usave(); delcell(cc, cr); CHANGED(); } break;
     case 'F': case 'G': case 'R': case 'M': ovl(OV_CMD, k); break;
@@ -828,6 +834,13 @@ static uint8_t command(void)
         else if (k2 == 'C') insdel(0, cc, k == 'D');
         break;
     case 'E': edit(); break;
+    case 'U':
+        k2 = ask("Tools: S(um) F(ill) G(oal seek) A(udit)");
+        if (k2 == 'S') autosum();
+        else if (k2 == 'F') ovl(OV_TOOL, 2);
+        else if (k2 == 'A') ovl(OV_AUDIT, 1);
+        else if (k2 == 'G' && ovl(OV_GOAL, 1)) do recalc(); while (ovl(OV_GOAL, 2));
+        break;
     case 'P': ovl(OV_SAVE, 3); break;
     case 'S':
         k2 = ask("Storage: L(oad) S(ave) X (CSV) W(KS for 1-2-3) Q(uit)");
@@ -886,6 +899,9 @@ static uint8_t ovlfind(void)
     if ((d && d <= 16 && !ovlopen(d)) || !ovlopen(0) || !ovlopen(1)) { fclose(&ovf); return 0; }
     return 1;
 }
+val *rfv, *rfa;
+uint8_t rfn;
+void rfgo(uint8_t id) { ovl(OV_RNG, id); }     /* de fgen, en medio de un recalculo */
 uint8_t ovl(uint8_t n, uint8_t op)
 {
     static uint8_t i, s, k;
@@ -913,6 +929,7 @@ void main(void)
     freel->sz = (top - (uint16_t)heap) & ~1;
     freel->nx = 0;
     hfree = freel->sz;
+    spmin = top + 800;
     if (ovlfind()) { pstr("ZCALC.OVL not found (it goes with ZCALC.COM)\n"); return; }
     pstr(HIDE CLS);
     f = nextarg(&a);
@@ -927,7 +944,7 @@ void main(void)
     dirty = 1;
     for (;;) {
         if (scrollto() || dirty) {
-            if (autoc && stale) recalc();
+            if ((autoc && stale) || stale == 2) recalc();
             drawall();
         }
         drawstat();
@@ -948,6 +965,7 @@ void main(void)
         case KDEL: if (!locked()) { usave(); delcell(cc, cr); CHANGED(); } break;
         case 21: undo(); break;                     /* ^U */
         case 6: findtxt(); break;                   /* ^F */
+        case 20: autosum(); break;                  /* ^T */
         case ';': if (win) { swappane(); dirty = 1; } break;
         case '/':
             if (command()) { pstr(SHOW CLS); return; }

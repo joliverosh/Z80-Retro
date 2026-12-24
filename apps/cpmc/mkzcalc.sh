@@ -23,7 +23,7 @@ sdcc $CF -DCPM_LITE -c obj/cpm.c -o obj/cpm.rel
 sdasz80 -g -o obj/zcalc_a.rel zcalc_a.s
 sdasz80 -g -o obj/znum_a.rel znum_a.s
 sdasz80 -g -o obj/zcovh.rel zcovh.s
-OV="zcov1 zcov2 zcov3 zcov4 zcov5 zcov6 zcov7 zcov8 zcov9 zcova"
+OV="zcov1 zcov2 zcov3 zcov4 zcov5 zcov6 zcov7 zcov8 zcov9 zcova zcovb zcovc zcovd zcove"
 sdcc $CF $XF -c zcalc.c -o obj/zcalc.rel &
 sdcc $CF $XF -c znum.c -o obj/znum.rel &
 for o in $OV; do sdcc $CF $XF --codeseg OVL --constseg OVL --dataseg OVL -c $o.c -o obj/$o.rel & done

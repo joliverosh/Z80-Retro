@@ -3,7 +3,7 @@
 #include <string.h>
 #include "cpm.h"
 
-#define VERSION "1.3"            /* tambien en zcalc_a.s y en LEEME.md */
+#define VERSION "1.4"            /* tambien en zcalc_a.s y en LEEME.md */
 
 #define NC 63                    /* columnas */
 #define NR 254                   /* filas */
@@ -82,7 +82,9 @@ uint8_t tok(const char *s, uint8_t *o) __sdcccall(0);
 uint8_t dtok(const uint8_t *t, char *o, uint8_t max) __sdcccall(0);
 void recalc(void);
 extern uint8_t tb[MAXT];
-/* dirty: hay que volver a dibujar; stale: hay que recalcular (recalc() lo apaga) */
+/* dirty: hay que volver a dibujar; stale: hay que recalcular (recalc() lo apaga);
+   2: tambien si el recalculo es manual. Una parte cargada no puede llamar a recalc(): las
+   funciones de rangos (zcovb) se cargan en su lugar */
 extern uint8_t modified, dirty, stale;
 #define CHANGED() (modified = dirty = stale = 1)
 void pu(uint16_t v, uint8_t w);
@@ -131,8 +133,13 @@ void defext(char *s, const char *ext);
 /* ---------------------------------------------------------------- partes cargadas */
 /* ZCALC.OVL: OV_LOAD (1: /SL, 2: cargar eb al empezar), OV_SAVE (1: /SS, 2: /SX,
    3: /P), OV_CMD (/F /G /R /M), OV_HELP (1: ?, 2: /A), OV_CMD2 (/L /O /K /V), OV_NAME (/N), OV_CHART (/X),
-   OV_WKS (leer .WKS/.WK1 de eb), OV_WKSW (/SW), OV_WKSF (las formulas de lo leido) */
-enum { OV_LOAD = 1, OV_SAVE, OV_CMD, OV_HELP, OV_CMD2, OV_NAME, OV_CHART, OV_WKS, OV_WKSW, OV_WKSF, NOVL };
+   OV_WKS (leer .WKS/.WK1 de eb), OV_WKSW (/SW), OV_WKSF (las formulas de lo leido),
+   OV_RNG (las funciones que reciben rangos), OV_TOOL (/US /UF), OV_AUDIT (/UA),
+   OV_GOAL (/UG) */
+enum { OV_LOAD = 1, OV_SAVE, OV_CMD, OV_HELP, OV_CMD2, OV_NAME, OV_CHART, OV_WKS, OV_WKSW, OV_WKSF, OV_RNG, OV_TOOL, OV_AUDIT, OV_GOAL, NOVL };
+extern val *rfv, *rfa;            /* para OV_RNG: el resultado, los argumentos y cuantos */
+extern uint8_t rfn, circ;
+uint8_t cget(val *v, uint8_t c, uint8_t r) __sdcccall(0);
 extern void *wkl;
 extern uint8_t ovlreg[OVLSZ];
 extern uint8_t ovlret, ovlop;

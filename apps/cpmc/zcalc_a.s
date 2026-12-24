@@ -1,4 +1,4 @@
-; zcalc_a.s - lo de ZCALC 1.3 en ensamblador: las formulas, el calculo, las celdas en pantalla (sdcccall 0)
+; zcalc_a.s - lo de ZCALC 1.4 en ensamblador: las formulas, el calculo, las celdas en pantalla (sdcccall 0)
 ; ------------------------------------------------------------------ referencias y formulas
 ; tokens (como en zcalc.c): 0 fin, 1 NUM m(4) e(1), 2 REF cf r, 3 RNG cf1 r1 cf2 r2,
 ; 4 FN id, 5 <=, 6 >=, 7 <>, 8 I8 n; cf = columna (bits 0-5) y $ (6 columna, 7 fila)
@@ -15,13 +15,13 @@ TK_NM   = 10                    ; nombre: id (sigue a la referencia o el rango q
 NMSZ    = 15                    ; nms[]: nombre (9) y la referencia (6) en zcalc.c
 NCOL    = 63
 NROW    = 254
-NFN     = 55                    ; funciones (igual que en zcalc.c)
+NFN     = 75                    ; funciones (igual que en zcalc.c)
 F_AVG   = 1
 
         .area   _DATA
 tko:    .ds     2
 tks:    .ds     2
-tnm:    .ds     10
+tnm:    .ds     12
 _dknm:: .ds     1               ; dtok: id + 1 del nombre que sale como coordenadas
 tx:     .ds     5
 rc1:    .ds     2
@@ -142,9 +142,54 @@ fntab:  .ascii  "SUM"
         .db     0
         .ascii  "ISNUM"
         .db     0
-        .ascii  "AVERAGE"       ; = AVG
+        .ascii  "EDATE"
+        .db     0
+        .ascii  "EOMONTH"
+        .db     0
+        .ascii  "WEEKDAY"
+        .db     0
+        .ascii  "HOUR"
+        .db     0
+        .ascii  "MINUTE"
+        .db     0
+        .ascii  "RATE"
+        .db     0
+        .ascii  "TERM"
+        .db     0
+        .ascii  "SLN"
+        .db     0
+        .ascii  "IFERROR"
+        .db     0
+        .ascii  "CHOOSE"
+        .db     0
+        .ascii  "STD"
+        .db     0
+        .ascii  "STDS"
+        .db     0
+        .ascii  "SUMPRODUCT"
+        .db     0
+        .ascii  "SUMIF"
+        .db     0
+        .ascii  "COUNTIF"
+        .db     0
+        .ascii  "AVGIF"
+        .db     0
+        .ascii  "XLOOKUP"
+        .db     0
+        .ascii  "VLOOKUP"
+        .db     0
+        .ascii  "INDEX"
+        .db     0
+        .ascii  "HLOOKUP"
+        .db     0
+        .ascii  "AVERAGE"       ; otros nombres (falias)
+        .db     0
+        .ascii  "AVERAGEIF"
+        .db     0
+        .ascii  "STDEV"
         .db     0
         .db     0
+falias: .db     F_AVG,F_AVGIF,F_STDS
 opch:   .ascii  "+-*/^(),=<>&"
 
 ; isupa / isdga: carry si A no es A-Z / 0-9
@@ -553,7 +598,7 @@ tf1:    ld      a,0(ix)
         cp      #'_'
         jr      nz,tf2
 tf1a:   ld      a,b
-        cp      #8
+        cp      #10
         jp      nc,tkerr
         ld      a,0(ix)
         ld      (hl),a
@@ -587,8 +632,18 @@ tf5a:   ld      a,(de)
 tf6:    pop     de
         ld      a,c
         cp      #NFN
-        jr      c,tf7
-        ld      a,#F_AVG
+        jr      c,tf6a
+        ld      hl,#falias-75
+        ld      b,#0
+        add     hl,bc
+        ld      a,(hl)
+tf6a:   cp      #F_EDATE        ; las nuevas llevan "(": asi un nombre de rango de una
+        jr      c,tf7           ; hoja vieja (RATE, INDEX...) sigue sirviendo
+        ld      b,a
+        ld      a,0(ix)
+        cp      #'('
+        jp      nz,tknam
+        ld      a,b
 tf7:    ld      b,a
         ld      a,#TK_FN
         call    tput
@@ -1051,6 +1106,27 @@ F_CF    = 20                    ; de aqui en adelante, cfunc
 F_LEFT  = 38                    ; de aqui en adelante, las de texto (fstr)
 F_ISSTR = 53
 F_ISNUM = 54
+F_EDATE   = 55
+F_EOMONTH = 56
+F_WEEKDAY = 57
+F_HOUR    = 58
+F_MINUTE  = 59
+F_RATE    = 60
+F_TERM    = 61
+F_SLN     = 62
+F_IFERR = 63
+F_CHOOSE  = 64
+F_STD     = 65
+F_STDS    = 66
+F_SUMPRODUCT = 67
+F_SUMIF   = 68
+F_COUNTIF = 69
+F_AVGIF   = 70
+F_XLOOKUP = 71
+F_VLOOKUP = 72
+F_INDEX   = 73
+F_HLOOKUP = 74
+V_RNG   = 4                     ; un rango como argumento: c1 r1 c2 r2 (fgen)
 
         .area   _DATA
 _tp::   .ds     2               ; lo que sigue en la formula
@@ -1058,6 +1134,7 @@ _synerr:: .ds   1
 _chk::  .ds     1               ; solo revisar la sintaxis
 _gen::  .ds     1
 _depth:: .ds    1
+_spmin:: .ds    2               ; con menos pila que esto no se baja a otra celda
 _stale:: .ds    1               ; algo cambio desde el ultimo recalculo
 _circ:: .ds     1
 pdep:   .ds     1               ; parentesis anidados
@@ -1077,9 +1154,12 @@ fmint:  .db     1,  1,  1,  1,  1,  2,  1,  1,  2,  1,  2,  3, 1,  1, 1,  0, 0, 
         .db     3,  3, 3, 2,  2,  3,   0,    0,  1,   1,    1,  1,  1,  1,  1,   1, 1,  1
 ;               LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM VALUE STRING FIND REPEAT CHAR CODE EXACT ISSTR ISNUM
         .db     2,   2,    3,  1,  1,    1,    1,     1,   1,    1,     2,   2,     1,   1,   2,    1,    1
+; EDATE EOMONTH WEEKDAY HOUR MINUTE RATE TERM SLN IFERROR CHOOSE STD STDS SUMPRODUCT SUMIF COUNTIF AVGIF XLOOKUP VLOOKUP INDEX HLOOKUP
+        .db     2,2,1,1,1,3,3,3,2,2,1,1,1,2,2,2,3,3,2,3
 fmaxt:  .db     9,  9,  9,  9,  9,  2,  1,  1,  2,  1,  2,  3, 9,  9, 1,  0, 0, 0,  1,   1
         .db     3,  3, 3, 9,  9,  3,   0,    0,  1,   1,    1,  1,  1,  1,  1,   1, 1,  1
         .db     2,   2,    3,  1,  1,    1,    1,     1,   1,    2,     3,   2,     1,   1,   2,    1,    1
+        .db     2,2,1,1,1,3,3,3,2,9,4,4,4,3,2,3,4,4,3,4
 
 synx:   ld      a,#1
         ld      (_synerr),a
@@ -1528,10 +1608,18 @@ verr:   .db     V_ERR
 ec1x:   ld      a,(cut)         ; ya hubo un corte: esta pasada no sirve
         or      a
         ret     nz
-        ld      a,(_depth)
+        ld      a,(_depth)      ; la primera siempre se calcula
+        or      a
+        jr      z,ec3x
         cp      #10
-        jr      c,ec3x
-        ld      a,#1
+        jr      nc,ec2x
+        ld      hl,#0           ; y si queda poca pila tambien se corta
+        add     hl,sp
+        ld      de,(_spmin)
+        or      a
+        sbc     hl,de
+        jr      nc,ec3x
+ec2x:   ld      a,#1
         ld      (cut),a
         ret
 ec3x:   inc     a
@@ -1855,6 +1943,9 @@ fu1:    ld      hl,(_tp)
         jp      z,fnpv
         cp      #F_IRR
         jp      z,fnpv
+        cp      #F_CHOOSE
+        jp      z,fchs
+        jp      nc,fgen
         jp      fscal
 
 ; listas: marco en iy: acc(0-4) cnt(5-6) aet(7) id(8) tmp(9-14) c1(15) c2(16) r2(17) r(18)
@@ -2303,6 +2394,17 @@ fs2:    ld      e,19(iy)
         cp      18(iy)
         jp      c,fssyn
         ld      a,19(iy)
+        cp      #F_IFERR
+        jr      nz,fs2x
+        ld      de,#0           ; a0, o a1 si a0 es ERROR o NA
+        ld      a,0(iy)
+        dec     a
+        cp      #2
+        jp      nc,fsif
+        ld      e,#6
+        jp      fsif
+fs2x:   cp      #F_EDATE
+        jr      nc,fs2c
         cp      #F_LEFT
         jp      nc,fstr
         cp      #F_ISNA
@@ -2366,13 +2468,20 @@ fs2g:   ld      a,19(iy)
         push    iy              ; cfunc(v, a, n, id)
         push    af
         inc     sp
+        ld      l,a
         ld      a,18(iy)
         push    af
         inc     sp
+        ld      a,l
         push    iy
         push    ix
+        cp      #F_EDATE
+        jr      nc,fs2h
         call    _cfunc
-        pop     af
+        jr      fs2i
+fs2h:   ld      hl,#xtab-2*F_EDATE
+        call    cfgo
+fs2i:   pop     af
         pop     af
         pop     af
         pop     iy
@@ -2524,6 +2633,363 @@ fssyn:  ld      hl,#20
         ld      sp,hl
         pop     iy
         jp      synx
+; ------------------------------------------------------------------ las funciones de la 1.4
+; @EDATE... @SLN: como las de cfunc (R1-R3 los argumentos, R0 el resultado)
+xtab:   .dw     xedate,xedate,xwday,xhour,xmin,xrate,xterm,xsln
+        .area   _DATA
+xsv:    .ds     5
+        .area   _CODE
+; @EDATE(dia, meses): el mismo dia de otro mes; @EOMONTH: el ultimo
+xedate: ld      a,#1
+        call    ntol
+        call    dsplit
+        jp      c,cferr
+        ld      a,#2
+        call    ntoir
+        ld      de,(nm_)
+        add     hl,de
+        ld      (nm_),hl
+        ld      hl,(nd_)
+        ld      a,(vid)
+        cp      #F_EDATE
+        jr      z,xed1
+        ld      l,#31
+xed1:   push    hl
+        ld      hl,#1           ; el primero de ese mes
+        ld      (nd_),hl
+        call    serial
+        ld      hl,(ny)         ; de 1900 a 2199
+        ld      de,#-1900
+        add     hl,de
+        ld      de,#-300
+        add     hl,de
+        pop     hl
+        jp      c,cferr
+        push    hl
+        ld      a,(nm_)         ; los dias de ese mes
+        ld      hl,(ny)
+        push    af
+        inc     a
+        call    mdz
+        pop     af
+        push    bc
+        call    mdz
+        pop     hl
+        or      a
+        sbc     hl,bc
+        pop     de
+        ld      a,l
+        cp      e
+        jr      c,xed2
+        ld      a,e
+xed2:   dec     a
+        ld      c,a
+        ld      b,#0
+        call    addser
+        ld      hl,(nser)
+        ld      de,(nser+2)
+        xor     a
+        jp      ldn
+; @WEEKDAY(dia): 1 domingo ... 7 sabado. 256 y 65536 dejan 4 y 2 al dividir por 7
+xwday:  ld      a,#1
+        call    ntol
+        ld      a,d
+        or      e
+        or      h
+        or      l
+        jp      z,cferr
+        ld      a,l
+        ld      l,h
+        ld      h,#0
+        ld      d,h
+        add     hl,hl
+        add     hl,de
+        add     hl,hl
+        ld      e,a
+        add     hl,de
+        ld      de,#7
+        call    hmod
+        inc     hl
+xint:   ld      de,#0
+        xor     a
+        jp      ldn
+xhour:  call    dmin
+        ld      l,c
+        jr      xhm
+xmin:   call    dmin
+        ld      l,b
+xhm:    ld      h,#0
+        jr      xint
+; @RATE(valor futuro, valor presente, plazo) = (vf / vp) ^ (1 / plazo) - 1, como 1-2-3
+xrate:  ld      a,#3
+        call    xsave
+        ld      hl,#vrt1
+        call    vmrun
+        call    cfln
+        ld      a,#2
+        call    xload
+        ld      hl,#vrt2
+        call    vmrun
+        call    cfexp
+        ld      hl,#vrt3
+        jp      vmrun
+; @TERM(cuota, tasa, valor futuro) = LN(1 + vf * tasa / cuota) / LN(1 + tasa)
+xterm:  ld      hl,#vtm1
+        call    vmrun
+        ld      a,#2
+        call    xsave
+        call    cfln
+        ld      a,#2
+        call    xload
+        ld      hl,#vtm2        ; R1 = R2; el primer LN espera en xsv
+        call    vmrun
+        xor     a
+        call    xsave
+        call    cfln
+        ld      a,#1
+        call    xload
+        ld      hl,#vtm3
+        jp      vmrun
+xsln:   ld      hl,#vsln
+        jp      vmrun
+; xsave / xload: el registro A a xsv y al reves
+xsave:  call    raddr
+        ld      de,#xsv
+        jr      xsv1
+xload:  call    raddr
+        ex      de,hl
+        ld      hl,#xsv
+xsv1:   ld      bc,#5
+        ldir
+        ret
+vrt1:   .db     0x41,0x12       ; DIV R1,R1,R2
+        .db     0
+vrt2:   .db     0x41,0x02       ; DIV R1,R0,R2
+        .db     0
+vrt3:   .db     0x91,0x01       ; LDK R1,1
+        .db     0x20,0x01       ; SUB R0,R0,R1
+        .db     0
+vtm1:   .db     0x9E,0x01       ; LDK R14,1
+        .db     0x34,0x32       ; MUL R4,R3,R2
+        .db     0x44,0x41       ; DIV R4,R4,R1
+        .db     0x11,0x4E       ; ADD R1,R4,R14
+        .db     0x12,0x2E       ; ADD R2,R2,R14
+        .db     0
+vtm2:   .db     0x81,0x20       ; MOV R1,R2
+        .db     0
+vtm3:   .db     0x40,0x10       ; DIV R0,R1,R0
+        .db     0
+vsln:   .db     0x20,0x12       ; SUB R0,R1,R2
+        .db     0x40,0x03       ; DIV R0,R0,R3
+        .db     0
+
+; @CHOOSE(n, v1, v2...): marco n(0-5) tmp(6-11) k(12)
+fchs:   push    iy
+        ld      hl,#-13
+        add     hl,sp
+        ld      sp,hl
+        push    hl
+        pop     iy
+        push    ix
+        push    iy
+        pop     ix
+        call    ev_expr
+        ld      a,(_chk)
+        ld      l,a
+        ld      a,0(ix)
+        or      l
+        ld      hl,#0
+        jr      nz,fch1
+        push    iy
+        inc     ix
+        push    ix
+        call    _ntoi
+        pop     af
+        pop     iy
+        ld      a,h
+        or      a
+        jr      z,fch1
+        ld      l,#0
+fch1:   ld      12(iy),l
+        pop     ix
+        ld      a,0(iy)         ; un ERROR o NA pasa; un texto o un n malo da ERROR
+        dec     a
+        cp      #2
+        ld      a,#V_ERR
+        jr      nc,fch2
+        ld      a,0(iy)
+fch2:   ld      0(ix),a
+        ld      hl,(_tp)
+        ld      a,(hl)
+        cp      #','
+        jr      nz,fchx
+fch3:   inc     hl
+        ld      (_tp),hl
+        push    ix
+        push    iy
+        pop     ix
+        ld      de,#6
+        add     ix,de
+        call    ev_expr
+        pop     ix
+        dec     12(iy)
+        jr      nz,fch4
+        push    ix
+        pop     de
+        push    iy
+        pop     hl
+        ld      bc,#6
+        add     hl,bc
+        ldir
+fch4:   ld      hl,(_tp)
+        ld      a,(hl)
+        cp      #','
+        jr      z,fch3
+        ld      hl,#13
+        add     hl,sp
+        ld      sp,hl
+        pop     iy
+        jp      fclose
+fchx:   ld      hl,#13
+        add     hl,sp
+        ld      sp,hl
+        pop     iy
+        jp      synx
+
+; fgen: las que reciben rangos: marco a0-a3 (0-23) n(24) id(25). Primero se calculan
+; aqui las celdas de los rangos (esto se puede llamar a si mismo); despues zcovb, de
+; ZCALC.OVL, solo las lee
+fgen:   push    iy
+        ld      hl,#-26
+        add     hl,sp
+        ld      sp,hl
+        push    hl
+        pop     iy
+        ld      24(iy),#0
+        ld      25(iy),e
+fg1:    ld      a,24(iy)
+        cp      #4
+        jp      nc,fgsyn
+        push    ix
+        call    sarg
+        push    hl
+        pop     ix
+        ld      hl,(_tp)
+        ld      a,(hl)
+        cp      #TK_RNG
+        jr      nz,fg5
+        ld      0(ix),#V_RNG
+        inc     hl
+        ld      a,(hl)
+        and     #63
+        ld      1(ix),a
+        inc     hl
+        ld      a,(hl)
+        ld      2(ix),a
+        inc     hl
+        ld      a,(hl)
+        and     #63
+        ld      3(ix),a
+        inc     hl
+        ld      a,(hl)
+        ld      4(ix),a
+        inc     hl
+        call    sknm
+        ld      (_tp),hl
+        ld      a,1(ix)
+        or      a
+        jr      nz,fg2
+        ld      0(ix),#V_ERR    ; #REF
+        jr      fg6
+fg2:    ld      a,(_chk)
+        or      a
+        jr      nz,fg6
+        ld      b,2(ix)
+fg3:    ld      c,1(ix)
+fg4:    push    bc
+        call    ffind
+        ld      a,h
+        or      l
+        jr      z,fg4a
+        push    iy
+        push    hl
+        pop     iy
+        call    evcell
+        pop     iy
+fg4a:   pop     bc
+        ld      a,c
+        cp      3(ix)
+        inc     c
+        jr      c,fg4
+        ld      a,b
+        cp      4(ix)
+        inc     b
+        jr      c,fg3
+        jr      fg6
+fg5:    call    ev_expr
+fg6:    pop     ix
+        inc     24(iy)
+        ld      hl,(_tp)
+        ld      a,(hl)
+        cp      #','
+        jr      nz,fg7
+        inc     hl
+        ld      (_tp),hl
+        jp      fg1
+fg7:    ld      e,25(iy)
+        ld      d,#0
+        ld      hl,#fmint
+        add     hl,de
+        ld      a,24(iy)
+        cp      (hl)
+        jr      c,fgsyn
+        ld      hl,#fmaxt
+        add     hl,de
+        ld      a,(hl)
+        cp      24(iy)
+        jr      c,fgsyn
+        ld      a,(_chk)
+        ld      hl,#cut
+        or      a,(hl)
+        jr      nz,fgend
+        push    iy
+        ld      (_rfv),ix
+        ld      (_rfa),iy
+        ld      a,24(iy)
+        ld      (_rfn),a
+        ld      0(ix),#V_ERR
+        ld      a,25(iy)
+        call    _rfgo           ; carga la parte de ZCALC.OVL y la llama
+        pop     iy
+fgend:  ld      hl,#26
+        add     hl,sp
+        ld      sp,hl
+        pop     iy
+        jp      fclose
+fgsyn:  ld      hl,#26
+        add     hl,sp
+        ld      sp,hl
+        pop     iy
+        jp      synx
+; uint8_t cget(val *v, uint8_t c, uint8_t r): la celda en v; 0 si esta vacia (v = 0)
+_cget:: push    ix
+        ld      ix,#0
+        add     ix,sp
+        ld      c,6(ix)
+        ld      b,7(ix)
+        ld      l,4(ix)
+        ld      h,5(ix)
+        push    hl
+        pop     ix
+        call    zerov
+        call    ffind
+        ld      a,h
+        or      l
+        jr      z,cge1
+        call    cellv
+        ld      l,#1
+cge1:   pop     ix
+        ret
 ; @NPV(tasa, flujos) / @IRR(tasa inicial, flujos): marco tasa(0-5) tmp(6-11) c1 c2 r2 r(12-15) err(16) id(17)
 fnpv:   push    iy
         ld      hl,#-18

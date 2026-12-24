@@ -57,7 +57,7 @@ static void cmd_global(void)
         if ((i = fmtkey(k, 0)) != 0xFF && (i & 15)) { gnf = i & 15; modified = 1; }
     } else if (k == 'R') {
         k = ask("Recalc: A(utomatic) M(anual)");
-        if (k == 'A') { autoc = 1; recalc(); } else if (k == 'M') autoc = 0;
+        if (k == 'A') { autoc = 1; dirty = stale = 1; } else if (k == 'M') autoc = 0;
     }
 }
 static void cmd_repl(void)

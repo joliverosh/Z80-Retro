@@ -12,28 +12,8 @@ static uint8_t sp_;              /* la pila de la formula: donde empieza cada op
 static uint8_t st[16];
 static uint8_t ep;               /* lo que va de eb */
 static uint8_t bad;
+static char b1[3];
 
-/* double de IEEE (8 bytes, el bajo primero) -> num, con 9 cifras */
-static void d2n(const uint8_t *d, num *v)
-{
-    static uint32_t m;
-    static int16_t ex;
-    static num t, two;
-    ex = ((uint16_t)(d[7] & 0x7F) << 4) | (d[6] >> 4);
-    if (!ex) { nset(v, 0); return; }
-    /* los 30 bits altos de la mantisa (con el 1 de adelante) */
-    ((uint8_t *)&m)[0] = d[3] << 1 | d[2] >> 7;
-    ((uint8_t *)&m)[1] = d[4] << 1 | d[3] >> 7;
-    ((uint8_t *)&m)[2] = d[5] << 1 | d[4] >> 7;
-    ((uint8_t *)&m)[3] = (d[6] & 15 | 16) << 1 | d[5] >> 7;
-    ex -= 1023 + 29;
-    while (!(m & 1)) { m >>= 1; ex++; }    /* sin ceros abajo: 0.5 sale exacto */
-    mk32(v, m, d[7] >> 7, 0);
-    nset(&two, 2);
-    nset(&t, ex);
-    npow(&t, &two, &t);
-    nmul(v, v, &t);
-}
 static uint16_t w16(const uint8_t *p) { return p[0] | (uint16_t)p[1] << 8; }
 
 /* la formula en eb: put agrega texto */
@@ -70,37 +50,88 @@ static void ref(const uint8_t *p)
     ep += refname(eb + ep, c, r, ac | ar << 1);
     if (ep >= MAXE) bad = 1;
 }
-/* los nombres de las funciones de 1-2-3 que ZCALC tiene, por su codigo, y sus argumentos */
-static const uint8_t fcode[] = { 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 43, 46, 47, 49, 50, 55, 59, 60, 61, 62,
-                                 80, 81, 82, 83, 84, 86, 89, 56, 57, 58 };
-static const char *const fnm[] = { "NA", "ERROR", "ABS", "INT", "SQRT", "LOG", "LN", "PI", "SIN", "COS", "TAN",
-                                     "ATAN", "EXP", "MOD", "ISNA", "ISERROR", "TODAY", "IF", "DAY", "MONTH", "ROUND",
-                                     "SUM", "AVG", "COUNT", "MIN", "MAX", "NPV", "IRR", "PMT", "PV", "FV" };
-static const uint8_t fargs[] = { 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 2, 1, 1, 0, 3, 1, 1, 2,
-                                 255, 255, 255, 255, 255, 2, 2, 3, 3, 3 };
-static void func(uint8_t i, uint8_t n)
+/* las funciones de 1-2-3 que ZCALC tiene, en el orden de sus codigos (31-121): cuantos
+   argumentos (nibble bajo; 15: siguen en un byte; 0xFF: no esta), el arreglo que piden
+   (nibble alto: a = 1...) y el id de la funcion. Los arreglos:
+   a  el primer argumento es el ultimo aqui (@PMT @PV @FV)
+   b  el ultimo argumento cuenta desde 0 alla y desde 1 aqui
+   c  igual, el segundo
+   d  igual, el primero
+   e  igual, el ultimo, y tambien el resultado (@FIND)
+   f  el ano es desde 1900 en el resultado; g en el primer argumento
+   h  @INDEX: columna, fila -> fila, columna, desde 1
+   i  la varianza: @STD al cuadrado */
+static const uint8_t fns[] = {
+    0x0, 16, 0x0, 17, 0x1, 6, 0x1, 7, 0x1, 9, 0x1, 37, 0x1, 35, 0x0, 15,   /* NA ERROR ABS INT SQRT LOG LN PI */
+    0x1, 31, 0x1, 32, 0x1, 33, 0xFF, 0, 0x1, 34, 0xFF, 0, 0xFF, 0, 0x1, 36,   /* SIN COS TAN - ATAN - - EXP */
+    0x2, 10, 0x4f, 64, 0x1, 18, 0x1, 19, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0x73, 25,   /* MOD CHOOSE ISNA ISERROR - - - DATE */
+    0x0, 27, 0x13, 20, 0x13, 21, 0x13, 22, 0x3, 11, 0x1, 30, 0x1, 29, 0x61, 28,   /* NOW PMT PV FV IF DAY MONTH YEAR */
+    0x2, 8, 0xFF, 0, 0x1, 58, 0x1, 59, 0xFF, 0, 0x1, 54, 0x1, 53, 0x1, 41,   /* ROUND - HOUR MINUTE - ISNUM ISSTR LEN */
+    0x1, 46, 0x2, 47, 0x33, 40, 0x1, 50, 0x1, 51, 0x53, 48, 0xFF, 0, 0xFF, 0,   /* VALUE STRING MID CHAR CODE FIND - - */
+    0xFF, 0, 0xf, 0, 0xf, 1, 0xf, 4, 0xf, 2, 0xf, 3, 0x23, 72, 0x2, 23,   /* - SUM AVG COUNT MIN MAX VLOOKUP NPV */
+    0x9f, 65, 0xf, 65, 0x2, 24, 0x23, 74, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0,   /* STD STD IRR HLOOKUP - - - - */
+    0xFF, 0, 0xFF, 0, 0xFF, 0, 0x83, 73, 0xFF, 0, 0xFF, 0, 0x2, 49, 0x1, 42,   /* - - - INDEX - - REPEAT UPPER */
+    0x1, 43, 0x2, 38, 0x2, 39, 0xFF, 0, 0x1, 44, 0xFF, 0, 0x1, 45, 0xFF, 0,   /* LOWER LEFT RIGHT - PROPER - TRIM - */
+    0xFF, 0, 0xFF, 0, 0x2, 52, 0xFF, 0, 0xFF, 0, 0x3, 60, 0x3, 61, 0xFF, 0,   /* - - EXACT - - RATE TERM - */
+    0x3, 62,   /* SLN */
+};
+/* pasa el argumento a al final (hay k desde ahi) */
+static void tolast(uint8_t a, uint8_t k)
 {
-    static uint8_t a, k, p0, p1, p2;
-    if (!n) { push_(); put("@"); put(fnm[i]); return; }
+    static uint8_t n, i, p;
+    p = st[a];
+    n = st[a + 1] - p;
+    if (n >= sizeof sb) { bad = 1; return; }
+    memcpy(sb, eb + p, n);
+    memmove(eb + p, eb + p + n, ep - p - n);
+    ep -= n;
+    memcpy(eb + ep, sb, n);
+    for (i = 1; i < k - 1; i++) st[a + i] = st[a + i + 1] - n;
+    st[a + k - 1] = ep;
+    ep += n; eb[ep] = 0;
+}
+/* 1 + el argumento a; los que siguen se corren */
+static void plus1(uint8_t a)
+{
+    ins(st[a], "1+");
+    for (a++; a < sp_; a++) st[a] += 2;
+}
+/* la funcion id con los ultimos n argumentos, separados por comas */
+static void func(uint8_t id, uint8_t n)
+{
+    static uint8_t a, k;
+    b1[0] = TK_FN; b1[1] = id;                     /* el nombre, con @ */
+    dtok((uint8_t *)b1, sb, 60);
+    if (!n) { push_(); put(sb); return; }
     if (n > sp_) { bad = 1; return; }
     a = sp_ - n;
-    if (i >= 28 && n == 3) {               /* @PMT @PV @FV de 1-2-3: (monto, tasa, plazo) -> (tasa, plazo, monto) */
-        p0 = st[a]; p1 = st[a + 1]; p2 = st[a + 2];
-        k = p1 - p0;
-        if (k >= sizeof sb) { bad = 1; return; }
-        memcpy(sb, eb + p0, k);            /* el monto, al final */
-        memmove(eb + p0, eb + p1, ep - p1 + 1);
-        ep -= k;
-        memcpy(eb + ep, sb, k); ep += k; eb[ep] = 0;
-        st[a + 1] = p2 - k;
-        st[a + 2] = ep - k;
-    }
     for (k = n - 1; k; k--) ins(st[a + k], ",");
     put(")");
     ins(st[a], "(");
-    ins(st[a], fnm[i]);
-    ins(st[a], "@");
+    ins(st[a], sb);
     sp_ = a + 1;
+}
+static void lotus(uint8_t op, uint8_t **pp)
+{
+    static const uint8_t *f;
+    static uint8_t n, a, k;
+    f = fns + 2 * (op - 31);
+    if (op < 31 || op > 119 || *f == 0xFF) { bad = 1; return; }
+    k = *f >> 4; n = *f & 15;
+    if (n == 15) n = *(*pp)++;
+    if (n > sp_) { bad = 1; return; }
+    a = sp_ - n;
+    if (k == 1) tolast(a, 3);
+    if (k == 8) { tolast(a + 1, 2); plus1(a + 1); }
+    if (k == 2 || k == 5 || k == 8) plus1(sp_ - 1);
+    if (k == 3) plus1(a + 1);
+    if (k == 4) plus1(a);
+    if (k == 7) { ins(st[a], "1900+"); st[a + 1] += 5; st[a + 2] += 5; }
+    func(f[1], n);
+    if (k == 5 || k == 6 || k == 9) {
+        ins(st[sp_ - 1], "(");
+        put(k == 5 ? "-1)" : k == 6 ? "-1900)" : "^2)");
+    }
 }
 static const char *const bops[] = { "+", "-", "*", "/", "^", "=", "<>", "<=", ">=", "<", ">" };
 /* el codigo de la formula (rb + 15) -> texto de ZCALC en eb; 0 si no se pudo */
@@ -114,7 +145,7 @@ static uint8_t decomp(uint8_t *p, uint8_t *e)
         op = *p++;
         switch (op) {
         case 0:                            /* numero */
-            push_(); d2n(p, &v); p += 8;
+            push_(); memcpy(&v, p, 5); p += 8;       /* zcov8 lo paso a num */
             if (!(op = nplain(eb + ep, &v, -1, 22))) op = nsci(eb + ep, &v, 22);
             ep += op;
             break;
@@ -126,20 +157,26 @@ static uint8_t decomp(uint8_t *p, uint8_t *e)
         case 4: if (!sp_) { bad = 1; break; } ins(st[sp_ - 1], "("); put(")"); break;
         case 5: push_(); nset(&v, (int16_t)w16(p)); p += 2;       /* entero */
             ep += nplain(eb + ep, &v, -1, 22); break;
+        case 6:                            /* texto, hasta el 0 */
+            push_(); put("\"");
+            for (; p < e && *p; p++) { b1[0] = *p; b1[1] = 0; put(b1); if (*p == '"') put(b1); }
+            p++;
+            put("\"");
+            break;
         case 8: case 23:                   /* signo */
             if (!sp_) { bad = 1; break; }
             ins(st[sp_ - 1], op == 8 ? "-" : "+");
             break;
         default:
-            if (op >= 9 && op <= 19) {        /* binarios (#AND# y #OR# no estan) */
+            if (op >= 9 && op <= 19) {        /* binarios  */
                 if (sp_ < 2) { bad = 1; break; }
                 ins(st[--sp_], bops[op - 9]);
                 break;
             }
-            if (op == 22) { bad = 1; break; }
-            for (i = 0; i < sizeof fcode && fcode[i] != op; i++) ;
-            if (i == sizeof fcode) { bad = 1; break; }
-            if (fargs[i] == 255) func(i, *p++); else func(i, fargs[i]);
+            if (op == 20) func(12, 2);
+            else if (op == 21) func(13, 2);
+            else if (op == 22) func(14, 1);
+            else lotus(op, &p);
         }
     }
     if (sp_ != 1) bad = 1;
@@ -163,7 +200,7 @@ void ovl_entry(uint8_t op)
         zfree(p);
     }
     wkl = 0;
-    recalc();
+    stale = 2;
     modified = 0;
     dirty = 1;
 }

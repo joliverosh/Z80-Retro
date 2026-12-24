@@ -1970,12 +1970,13 @@ vb2:    .ds     1
 vr:     .ds     2
 vop:    .ds     1
 vargs:  .ds     2
-vid:    .ds     1
+vid::   .ds     1
+vtab:   .ds     2               ; la tabla de funciones de cfgo (menos 2 * el primer id)
 vneg:   .ds     1
-ny:     .ds     2               ; fechas
-nm_:    .ds     2
-nd_:    .ds     2
-nser:   .ds     4
+ny::     .ds     2               ; fechas
+nm_::    .ds     2
+nd_::    .ds     2
+nser::   .ds     4
 clkb:   .ds     4
 tx:     .ds     5               ; tangente: x y el coseno
 tc:     .ds     5
@@ -1996,7 +1997,7 @@ ktab:   .db     0,0,0,0,0
         .db     0x6D,0x64,0xC5,0x03,0xF3   ; 6.32679490E-6
 
 ; raddr: HL = el registro A
-raddr:  ld      l,a
+raddr::  ld      l,a
         add     a,a
         add     a,a
         add     a,l
@@ -2039,7 +2040,7 @@ vrr:    ld      a,(vr)
         jr      raddr
 
 ; vmrun: corre el programa en HL
-vmrun:  ld      (vpc),hl
+vmrun::  ld      (vpc),hl
 vm1:    ld      hl,(vpc)
         ld      a,(hl)
         or      a
@@ -2462,7 +2463,7 @@ vnow:   .db     0x9D,0x07       ; LDK R13,7
         .db     0
 
 ; ldn: el registro A = DEHL (sin signo); con signo si nneg
-ldn:    push    hl
+ldn::    push    hl
         push    de
         call    raddr
         ld      (rptr),hl
@@ -2472,7 +2473,7 @@ ldn:    push    hl
         pop     hl
         jp      norm
 ; ntol: DEHL = la parte entera del registro A (>= 0, hasta 2^32)
-ntol:   call    raddr
+ntol::   call    raddr
         push    hl
         push    hl
         ld      hl,#fy
@@ -2501,7 +2502,7 @@ ntl9:   ld      hl,#0
         ld      e,l
         ret
 ; ntoiR: HL = ntoi(registro A)
-ntoir:  call    raddr
+ntoir::  call    raddr
         push    hl
         call    _ntoi
         pop     af
@@ -2526,7 +2527,7 @@ lp4:    ld      de,#400
         or      l
         ret
 ; hmod: HL = HL mod DE (HL >= 0)
-hmod:   or      a
+hmod::   or      a
         sbc     hl,de
         jr      nc,hmod
         add     hl,de
@@ -2541,7 +2542,7 @@ ylen:   ld      bc,#365
         ret
 mdays:  .dw     0,31,59,90,120,151,181,212,243,273,304,334,365
 ; mdz: BC = dias antes del mes A (1-12) del ano HL, con el 29 de febrero
-mdz:    push    hl
+mdz::    push    hl
         push    af
         dec     a
         add     a,a
@@ -2565,7 +2566,7 @@ mdz:    push    hl
         inc     bc
         ret
 ; serial: nser = el dia de ny/nm_/nd_ (1 = 1900-01-01)
-serial: ld      hl,(nm_)        ; mes a 1-12
+serial:: ld      hl,(nm_)        ; mes a 1-12
 sr1:    ld      a,h
         bit     7,a
         jr      nz,sr2
@@ -2610,22 +2611,24 @@ sr5:    ld      a,(nm_)
         call    addser
         ld      bc,(nd_)
 ; addser: nser += BC (con signo)
-addser: push    hl
+addser:: push    hl
         ld      hl,(nser)
         add     hl,bc
         ld      (nser),hl
-        ld      hl,(nser+2)
+        push    af              ; el acarreo (dias de 65536 en adelante: 2079)
         ld      a,b
         add     a,a
         sbc     a,a
         ld      e,a
         ld      d,a
+        pop     af
+        ld      hl,(nser+2)
         adc     hl,de
         ld      (nser+2),hl
         pop     hl
         ret
 ; dsplit: el dia DEHL a ny, nm_, nd_; carry si esta fuera de 1900-2199
-dsplit: ld      a,d
+dsplit:: ld      a,d
         or      e
         jr      nz,ds0
         ld      a,h
@@ -2744,7 +2747,23 @@ _datestr::
         ld      (hl),#0
         ld      l,#8
         jr      dtend
-dt5:    ld      a,#1            ; minutos del dia: R2 = INT(R1), luego vtm
+dt5:    call    dmin
+        ld      hl,(fo)
+        ld      a,c
+        call    dt2
+        ld      (hl),#':'
+        inc     hl
+        ld      a,b
+        call    dt2
+        ld      (hl),#0
+        ld      l,#5
+        jr      dtend
+dt9:    ld      l,#0
+dtend:  pop     iy
+        pop     ix
+        ret
+; dmin: la hora de R1: C horas, B minutos
+dmin::  ld      a,#1            ; minutos del dia: R2 = INT(R1), luego vtm
         call    raddr
         push    hl
         ld      a,#2
@@ -2777,19 +2796,6 @@ dt8:    or      a
         jr      dt8
 dt8a:   add     hl,de
         ld      b,l
-        ld      hl,(fo)
-        ld      a,c
-        call    dt2
-        ld      (hl),#':'
-        inc     hl
-        ld      a,b
-        call    dt2
-        ld      (hl),#0
-        ld      l,#5
-        jr      dtend
-dt9:    ld      l,#0
-dtend:  pop     iy
-        pop     ix
         ret
 ; dt2: A (0-99) como dos cifras en (hl)
 dt2:    ld      c,#'0'-1
@@ -2810,6 +2816,9 @@ vtm:    .db     0x21,0x12       ; SUB R1,R1,R2  (la parte decimal)
 
 ; void cfunc(val *v, val *a, uint8_t n, uint8_t id): las funciones F_PMT en adelante
 _cfunc::
+        ld      hl,#cftab-40
+; cfgo: igual, con la tabla de funciones en HL (las de zcalc_a.s)
+cfgo::  ld      (vtab),hl
         push    ix
         push    iy
         ld      hl,#6
@@ -2856,12 +2865,10 @@ cf1:    inc     hl
         ld      a,c
         cp      #4
         jr      c,cf1
-        ld      a,(vid)
-        sub     #20
-        add     a,a
-        ld      e,a
-        ld      d,#0
-        ld      hl,#cftab
+        ld      hl,(vid)
+        ld      h,#0
+        add     hl,hl
+        ld      de,(vtab)
         add     hl,de
         ld      a,(hl)
         inc     hl
@@ -2945,7 +2952,7 @@ cfirr:  ld      a,(_cfn)
         ldir
 cfi1:   ld      hl,#virr
         jp      vmrun
-cferr:  ld      a,#1
+cferr::  ld      a,#1
         ld      (_nerr),a
         ret
 cfdate: ld      a,#1
@@ -3153,7 +3160,7 @@ cfa1:   ld      hl,#vatan
         ret     z
         xor     a
         jr      negr
-cfln:   ld      a,#1            ; x > 0
+cfln::   ld      a,#1            ; x > 0
         call    raddr
         push    hl
         call    iszero
@@ -3200,7 +3207,7 @@ cfl1:   ld      l,a
         ld      (nneg),a
         ld      hl,#vln
         jp      vmrun
-cfexp:  ld      hl,#vexp1
+cfexp::  ld      hl,#vexp1
         call    vmrun
         ld      a,#4
         call    ntoir
