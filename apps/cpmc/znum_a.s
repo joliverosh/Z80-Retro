@@ -812,7 +812,26 @@ na4:    push    af
         pop     af
         dec     a
         jr      nz,na4
-na3:    ld      (acc),hl
+; con los signos contrarios, si a < 2*10^8 y b no quedo en su lugar, cabe una cifra
+; mas: sin esto 10000000-0.01 perdia el centavo
+na3:    ld      a,(nd)
+        ld      b,a
+        ld      a,(nk)
+        cp      b
+        jr      z,na3b
+        ld      a,(wa+3)
+        ld      b,a
+        ld      a,(wb+3)
+        xor     b
+        jp      p,na3b
+        ld      a,d
+        cp      #0x0C
+        jr      nc,na3b
+        call    mul10
+        ld      a,(nk)
+        inc     a
+        ld      (nk),a
+na3b:   ld      (acc),hl
         ld      (acc+2),de
         ld      a,(wa+4)
         call    sx
@@ -1537,6 +1556,11 @@ sci:    ld      ix,#fx
         cp      #-9
         jr      nc,sc0
         inc     c               ; E+nn
+        cp      #100
+        jr      c,sc0
+        cp      #-99
+        jr      nc,sc0
+        inc     c               ; E+nnn
 sc0:    ld      b,a             ; b = ex
         ld      a,(fneg)
         add     a,c
@@ -1600,14 +1624,22 @@ sc4:    ld      (hl),#'E'
         ld      c,#'-'
 sc5:    ld      (hl),c
         inc     hl
-        ld      c,#'0'-1
+        ld      d,#0
+        cp      #100
+        jr      c,sc5a
+        sub     #100
+        ld      (hl),#'1'
+        inc     hl
+        inc     d
+sc5a:   ld      c,#'0'-1
 sc6:    inc     c
         sub     #10
         jr      nc,sc6
         add     a,#10+'0'
         ld      b,a
         ld      a,c
-        cp      #'0'
+        sub     #'0'
+        or      d
         jr      z,sc7
         ld      (hl),c
         inc     hl
@@ -1642,6 +1674,8 @@ _pnum::
         ld      (fnd),a
         ld      (pdot),a
         ld      (nneg),a
+        ld      (pany),a
+        ld      (pbeg),ix
         ld      d,a
         ld      e,a             ; DEHL = u
 pn1:    ld      a,0(ix)
@@ -1662,6 +1696,8 @@ pn2:    sub     #'0'
         cp      #10
         jr      nc,pn5
         ld      c,a
+        ld      a,#1
+        ld      (pany),a
         ld      a,(fnd)
         cp      #9
         jr      nc,pn4
@@ -1697,7 +1733,12 @@ pn4:    ld      a,(pdot)        ; mas de 9 cifras: sin decimales cuentan
         call    z,incexp
 pn4b:   inc     ix
         jr      pn1
-pn5:    ld      a,0(ix)         ; exponente
+pn5:    ld      a,(pany)        ; sin ninguna cifra no es un numero
+        or      a
+        jr      nz,pn5a
+        ld      ix,(pbeg)
+        jr      pn9
+pn5a:   ld      a,0(ix)         ; exponente
         cp      #'E'
         jr      nz,pn9
         ld      a,1(ix)
@@ -1728,7 +1769,9 @@ pn8:    ld      a,0(ix)
         ld      e,a
         ld      a,b
         cp      #200/10
+        ld      b,#200          ; no cabe: desborda
         jr      nc,pn8a
+        ld      b,a
         add     a,a
         ld      b,a
         add     a,a
@@ -1971,6 +2014,8 @@ vr:     .ds     2
 vop:    .ds     1
 vargs:  .ds     2
 vid::   .ds     1
+pany:   .ds     1
+pbeg:   .ds     2
 vtab:   .ds     2               ; la tabla de funciones de cfgo (menos 2 * el primer id)
 vneg:   .ds     1
 ny::     .ds     2               ; fechas
@@ -2463,7 +2508,12 @@ vnow:   .db     0x9D,0x07       ; LDK R13,7
         .db     0
 
 ; ldn: el registro A = DEHL (sin signo); con signo si nneg
-ldn::    push    hl
+ldn::   push    af
+        xor     a
+        ld      (nneg),a
+        pop     af
+; ldns: con el signo que haya en nneg
+ldns:   push    hl
         push    de
         call    raddr
         ld      (rptr),hl
@@ -2486,18 +2536,29 @@ ntol::   call    raddr
         ld      ix,#fy
         call    ldmag
         pop     ix
+        ld      a,(fy+3)
+        rla
+        jr      c,ntlf
         ld      a,(fy+4)
         or      a
         ret     z
         bit     7,a
         jr      nz,ntl9
 ntl1:   push    af
+        ld      a,d
+        cp      #0x19
+        jr      nc,ntle
         call    mul10
         pop     af
         dec     a
         jr      nz,ntl1
         ret
 ntl9:   ld      hl,#0
+        ld      d,h
+        ld      e,l
+        ret
+ntle:   pop     af
+ntlf:   ld      hl,#0xFFFF      ; negativo o enorme: ninguna fecha
         ld      d,h
         ld      e,l
         ret
@@ -2591,7 +2652,15 @@ sr3:    ld      a,l
         or      a
         jr      z,sr2
         ld      (nm_),hl
-        ld      hl,#0
+        ld      hl,(ny)
+        ld      de,#-1900
+        add     hl,de
+        ld      de,#-300
+        add     hl,de
+        ld      hl,#-1
+        ld      (nser+2),hl
+        ret     c               ; el ano no es de 1900 a 2199: fecha negativa
+        inc     hl
         ld      (nser),hl
         ld      (nser+2),hl
         ld      hl,#1900
@@ -2630,11 +2699,25 @@ addser:: push    hl
 ; dsplit: el dia DEHL a ny, nm_, nd_; carry si esta fuera de 1900-2199
 dsplit:: ld      a,d
         or      e
-        jr      nz,ds0
+        jr      nz,ds0a
         ld      a,h
         or      l
         scf
         ret     z
+        jr      ds0
+ds0a:   ld      a,d             ; hasta 109573 (31 de diciembre de 2199)
+        or      a
+        scf
+        ret     nz
+        ld      a,e
+        dec     a
+        scf
+        ret     nz
+        push    hl
+        ld      bc,#-44038
+        add     hl,bc
+        pop     hl
+        ret     c
 ds0:    ld      (nser),hl
         ld      (nser+2),de
         ld      hl,#1900
@@ -3198,11 +3281,16 @@ cfln::   ld      a,#1            ; x > 0
         ld      a,#1
         ld      (nneg),a
         ld      a,b
-cfl1:   ld      l,a
+        jr      cfl2
+cfl1:   ld      b,a
+        xor     a
+        ld      (nneg),a
+        ld      a,b
+cfl2:   ld      l,a
         ld      h,#0
         ld      de,#0
         ld      a,#9
-        call    ldn
+        call    ldns
         xor     a
         ld      (nneg),a
         ld      hl,#vln
