@@ -24,6 +24,7 @@ uint8_t ismpm(void);
 uint8_t mkfcb(FCB *f, const char *name);   /* 0 si el nombre no sirve */
 uint8_t fopen(FCB *f);           /* 0 bien */
 void    fclose(FCB *f);
+extern uint8_t rderr;           /* ver cpm.c */
 uint8_t fread(FCB *f, uint8_t *buf);  /* 0 bien, 1 fin */
 uint8_t freadn(FCB *f, uint8_t *buf, uint8_t n);  /* hasta n registros (16 max): cuantos leyo */
 uint8_t fwrite(FCB *f, uint8_t *buf); /* 0 bien */

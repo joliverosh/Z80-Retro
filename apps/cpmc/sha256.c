@@ -67,6 +67,7 @@ void main(void)
             fname(&fc, s);
             if (fopen(&fc)) continue;
             init();
+            rderr = 0;
             {
                 uint8_t g, r;
                 while ((g = freadn(&fc, rb, 8))) {
@@ -85,6 +86,7 @@ void main(void)
             }
 leido:
             fclose(&fc);
+            if (rderr) { pf("%s: read error\n", s); continue; }
             fin(rec, k);
             for (j = 0; j < 8; j++) pf("%08lx", H[j]);
             pf("  %s\n", s + (s[1] == ':' ? 2 : 0));

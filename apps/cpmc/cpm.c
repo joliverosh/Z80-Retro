@@ -234,7 +234,17 @@ uint8_t mkfcb(FCB *f, const char *s)
 
 uint8_t fopen(FCB *f) { f->ex = f->s2 = f->cr = 0; return (bdos(15, (uint16_t)f) & 0xFF) == 0xFF; }
 void fclose(FCB *f) { bdos(16, (uint16_t)f); }
-uint8_t fread(FCB *f, uint8_t *buf) { bdos(26, (uint16_t)buf); return bdos(20, (uint16_t)f) & 0xFF; }
+/* rderr: el codigo de la ultima lectura que no fue ni buena (0) ni el fin del
+   archivo (1): un error de la tarjeta no es el fin del archivo */
+uint8_t rderr;
+uint8_t fread(FCB *f, uint8_t *buf)
+{
+    uint8_t r;
+    bdos(26, (uint16_t)buf);
+    r = bdos(20, (uint16_t)f) & 0xFF;
+    if (r > 1) rderr = r;
+    return r;
+}
 /* freadn: hasta n registros seguidos (n <= 16) con una sola llamada al BDOS
    (BDOS 44 de MP/M II): el BDOS se lleva unos 14000 ciclos por llamada, mas
    que leer el registro de la cache. Devuelve cuantos leyo (0 = fin). El
@@ -254,6 +264,7 @@ uint8_t freadn(FCB *f, uint8_t *buf, uint8_t n)
     r = bdos(20, (uint16_t)f);
     bdos(44, 1);
     if (!(r & 0xFF)) return n;
+    if ((r & 0xFF) > 1) rderr = r;
     return (r >> 12) & 15;          /* los que alcanzo a leer, en la mitad alta de H */
 }
 #endif

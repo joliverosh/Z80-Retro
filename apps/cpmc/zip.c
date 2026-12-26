@@ -171,6 +171,7 @@ static uint8_t deflate(void)
 typedef struct { char n[12]; uint8_t meth; uint32_t crc, csz, usz, ofs; } ENT;
 static ENT ent[MAXF];
 static NAME12 nm[MAXF];
+static FCB zn;                          /* el nombre que queda */
 static uint16_t dtime, ddate;
 static uint8_t znlen(ENT *e) { return strlen(e->n); }
 static void lhead(ENT *e)
@@ -216,6 +217,22 @@ void main(void)
     }
     if (!mkfcb(&zf, arch)) { pstr("Bad name\n"); return; }
     if (zf.f[8] == ' ') memcpy(zf.f + 8, "ZIP", 3);
+    if (zf.f[0] == ' ' || memchr(zf.f, '?', 11)) { pstr("Bad name\n"); return; }
+    memcpy(&zn, &zf, 12);
+    /* si ya existe tiene que ser un .ZIP (ZIP A.TXT B.TXT se llevaba A.TXT) */
+    if (!fopen(&zf)) {
+        if (fread(&zf, win) || win[0] != 'P' || win[1] != 'K') {
+            fname(&zn, s);
+            pf("%s exists and is not a ZIP file\n", s);
+            return;
+        }
+        if (zf.f[8] & 0x80) { fname(&zn, s); pf("%s is read-only\n", s); return; }
+        fclose(&zf);
+    }
+    /* se arma en NOMBRE.$$$ y se cambia al final: un error no pierde el que habia */
+    memset(&zf, 0, sizeof zf);
+    memcpy(&zf, &zn, 12);
+    memcpy(zf.f + 8, "$$$", 3);
     if (ismpm()) {
         TOD t; uint16_t y; uint8_t mo, d;
         gettod(&t);
@@ -232,7 +249,7 @@ void main(void)
         uint32_t hdr, dat;
         uint8_t r;
         nm2fcb(nm[i], &inf);
-        if ((inf.dr == zf.dr || !inf.dr || !zf.dr) && !memcmp(inf.f, zf.f, 11)) continue;
+        if ((inf.dr == zf.dr || !inf.dr || !zf.dr) && (!memcmp(inf.f, zf.f, 11) || !memcmp(inf.f, zn.f, 11))) continue;
         fname(&inf, s);
         { char *q = s[1] == ':' ? s + 2 : s; strcpy(e->n, q); }
         if (fopen(&inf)) { pf("%s: cannot open\n", s); continue; }
@@ -241,7 +258,7 @@ void main(void)
         e->ofs = hdr; e->meth = raw ? 0 : 8; e->crc = e->csz = e->usz = 0;
         lhead(e);
         dat = opos;
-        icrc = ((unsigned long)0xFFFFFFFFL); isize = 0;
+        icrc = ((unsigned long)0xFFFFFFFFL); isize = 0; rderr = 0;
         if (raw) {
             lookend = 0; ineof = 0;
             for (;;) {
@@ -261,6 +278,7 @@ void main(void)
             store();
             e->meth = 0; e->csz = opos - dat;
         }
+        if (rderr) { pf("\n%s: read error\n", s); zflush(); fclose(&zf); fdelete(&zf); return; }
         fclose(&inf);
         {
             uint32_t end = opos;
@@ -268,7 +286,7 @@ void main(void)
             oseek(hdr + 14); put4(e->crc); put4(e->csz); put4(e->usz);
             oseek(end);
         }
-        if (oerr) { pstr("\nWrite error (disk full?)\n"); fclose(&zf); return; }
+        if (oerr) { pstr("\nWrite error (disk full?)\n"); fclose(&zf); fdelete(&zf); return; }
         if (e->meth) pf(" (deflated %u%%)\n", e->usz ? (uint8_t)(100 - e->csz * 100 / e->usz) : 0);
         else pstr(" (stored 0%)\n");
         tu += e->usz; tc += e->csz;
@@ -298,6 +316,10 @@ void main(void)
     put4(((unsigned long)0x06054B50L)); put2(0); put2(0); put2(nf); put2(nf); put4(cdsz); put4(cd); put2(0);
     zflush();
     fclose(&zf);
-    if (oerr) { pstr("Write error (disk full?)\n"); return; }
+    if (oerr) { pstr("Write error (disk full?)\n"); fdelete(&zf); return; }
+    memcpy(&inf, &zn, 12);                  /* el que habia, y el nombre */
+    fdelete(&inf);
+    memcpy((uint8_t *)&zf + 16, &zn, 12);
+    if ((bdos(23, (uint16_t)&zf) & 0xFF) == 0xFF) { pstr("Cannot rename the archive\n"); return; }
     pf("%u files, %lu -> %lu bytes\n", nf, tu, opos);
 }
