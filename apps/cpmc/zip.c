@@ -205,9 +205,8 @@ void main(void)
         } else if (!arch) arch = a;
         else {
             uint8_t n = glob(a, nm + nn, MAXF - nn);
-            if (!n) pf("%s: not found\n", a);
+            if (!n && nn < MAXF) pf("%s: not found\n", a);
             nn += n;
-            if (nn == MAXF) { pf("Only %u files\n", MAXF); break; }
         }
     }
     if (!arch || !nn) {

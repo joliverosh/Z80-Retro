@@ -1,14 +1,14 @@
 /* CAT - muestra uno o mas archivos de texto seguidos, hasta el ^Z de cada uno
    CAT archivo...   (admite * y ?; ^C, Q o ESC para) */
 #include "cpm.h"
-static NAME12 nm[64];
+static NAME12 nm[255];
 static RD r;
 void main(void)
 {
     char *p = args(), *a, s[16];
     if (!*p) { pstr("Usage: CAT file...\n"); return; }
     while ((a = nextarg(&p))) {
-        uint8_t n = glob(a, nm, 64), i;
+        uint8_t n = glob(a, nm, 255), i;
         if (!n) { pf("%s: not found\n", a); continue; }
         for (i = 0; i < n; i++) {
             int ch;

@@ -1,7 +1,7 @@
 /* MORE - muestra un archivo de texto por pantallas
    MORE archivo...   ESPACIO: otra pantalla, RETURN: otra linea, Q: salir */
 #include "cpm.h"
-static NAME12 nm[32];
+static NAME12 nm[255];
 static RD r;
 static uint8_t row;
 static uint8_t page = 23;
@@ -21,7 +21,7 @@ void main(void)
     char *p = args(), *a, s[16];
     if (!*p) { pstr("Usage: MORE file...\n"); return; }
     while ((a = nextarg(&p))) {
-        uint8_t n = glob(a, nm, 32), i;
+        uint8_t n = glob(a, nm, 255), i;
         if (!n) { pf("%s: not found\n", a); continue; }
         for (i = 0; i < n; i++) {
             uint8_t col = 0; int ch;

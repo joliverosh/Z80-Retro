@@ -1,7 +1,7 @@
 /* WC - lineas, palabras y caracteres (hasta el ^Z) de uno o mas archivos
    WC archivo...   (admite * y ?) */
 #include "cpm.h"
-static NAME12 nm[64];
+static NAME12 nm[255];
 static RD r;
 void main(void)
 {
@@ -10,7 +10,7 @@ void main(void)
     uint8_t nf = 0;
     if (!*p) { pstr("Usage: WC file...  (lines, words, chars; wildcards allowed)\n"); return; }
     while ((a = nextarg(&p))) {
-        uint8_t n = glob(a, nm, 64), i;
+        uint8_t n = glob(a, nm, 255), i;
         if (!n) { pf("%s: not found\n", a); continue; }
         for (i = 0; i < n; i++) {
             uint32_t l = 0, w = 0, c = 0; uint8_t in = 0; int ch;

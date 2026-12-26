@@ -2,7 +2,7 @@
  * Proyecto Semilla, version 1. */
 /* sort-milla: filtro de stdin a stdout.  La 1ra linea de la entrada son las
    opciones: "-r" (inverso), "-u" (sin repetidos) o vacia.  Ordena por bytes,
-   como `LC_ALL=C sort`.  Hasta 2000 lineas de hasta 511 caracteres. */
+   como `LC_ALL=C sort`.  Hasta 2000 lineas de hasta 2047 caracteres. */
 #ifndef HI_TECH_C                /* (con HI-TECH C, lo de filtro.h) */
 #include <stdio.h>
 #endif
@@ -39,13 +39,14 @@ int cmp(char *a, char *b)
 
 int main(void)
 {
-    char op[64], b[512];
+    char op[64];
+    static char b[2048];
     int uniq, i, n;
     linea(op, 64);
     rev = strcmp(op, "-r") == 0 || strcmp(op, "-ru") == 0;
     uniq = strcmp(op, "-u") == 0 || strcmp(op, "-ru") == 0;
     nlin = 0;
-    while ((n = linea(b, 512)) != -1) {
+    while ((n = linea(b, 2048)) != -1) {
         lineas[nlin] = malloc(n + 1);
         strcpy(lineas[nlin], b);
         nlin++;

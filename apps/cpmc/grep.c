@@ -8,9 +8,9 @@
    no puede tener espacios (usar .). Con ? se pide por teclado, con espacios,
    y ahi si distingue mayusculas. */
 #include "cpm.h"
-static NAME12 nm[64];
+static NAME12 nm[255];
 static RD r;
-static char line[256];
+static char line[2048];
 static char *pat;
 static char pbuf[130];
 static uint8_t icase = 1;
@@ -56,6 +56,8 @@ static uint8_t matchatom(const char *re, uint8_t L, uint8_t c)
 {
     if (!c) return 0;
     if (!icase) return atom1(re, L, c);
+    if (re[0] == '[' && re[1] == '^')           /* [^A]: ni A ni a */
+        return atom1(re, L, c) && atom1(re, L, low(c)) && atom1(re, L, c >= 'a' && c <= 'z' ? c - 32 : c);
     if (c >= 'a' && c <= 'z') return atom1(re, L, c) || atom1(re, L, c - 32);
     if (c >= 'A' && c <= 'Z') return atom1(re, L, c) || atom1(re, L, c + 32);
     return atom1(re, L, c);
@@ -123,14 +125,14 @@ void main(void)
         pat = pbuf + 2;
         icase = 0;
     }
-    while ((a = nextarg(&p)) && nn < 64) {
-        uint8_t n = glob(a, q, 64 - nn);
-        if (!n) pf("%s: not found\n", a);
+    while ((a = nextarg(&p))) {
+        uint8_t n = glob(a, q, 255 - nn);
+        if (!n && nn < 255) pf("%s: not found\n", a);
         q += n; nn += n;
     }
     many = nn > 1;
     for (i = 0; i < nn; i++) {
-        uint16_t ln = 0; uint32_t cnt = 0; uint8_t k = 0, end = 0;
+        uint16_t ln = 0; uint32_t cnt = 0; uint16_t k = 0; uint8_t end = 0, cut = 0;
         nm2fcb(nm[i], &r.f);
         fname(&r.f, s);
         if (ropen(&r, &r.f)) continue;
@@ -138,7 +140,7 @@ void main(void)
             int ch = rgetc(&r);
             if (ch < 0 || ch == 0x1A) { end = 1; if (!k) break; }
             else if (ch == '\r') continue;
-            else if (ch != '\n') { if (k < 255) line[k++] = ch; continue; }
+            else if (ch != '\n') { if (k < sizeof line - 1) line[k++] = ch; else cut = 1; continue; }
             line[k] = 0; k = 0; ln++;
             if (match(line) != ov) {
                 cnt++;
@@ -152,6 +154,7 @@ void main(void)
             if (brk()) return;
         }
         fclose(&r.f);
+        if (cut) pf("%s: lines over 2047 characters were cut\n", s);
         if (ol && cnt) pf("%s\n", s);
         if (oc) { if (many) pf("%s:", s); pf("%lu\n", cnt); }
         tot += cnt;

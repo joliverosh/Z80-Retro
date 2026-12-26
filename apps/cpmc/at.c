@@ -15,7 +15,10 @@ static char *num(char *p, uint16_t *v)
 {
     *v = 0;
     if (*p < '0' || *p > '9') return 0;
-    while (*p >= '0' && *p <= '9') *v = *v * 10 + (*p++ - '0');
+    while (*p >= '0' && *p <= '9') {
+        if (*v > 6552) return 0;             /* (no cabe en 16 bits) */
+        *v = *v * 10 + (*p++ - '0');
+    }
     return p;
 }
 static void usage(void)
@@ -65,7 +68,7 @@ void main(void)
 {
     char *p = args(), *a, *q;
     uint16_t h, mi = 0, r;
-    uint32_t now, tg;
+    uint32_t now, tg, f;
     static char cmd[200], log[20];
     if (!zr_iszos()) { pstr("AT: runs on ZOS\n"); return; }
     zr_init();
@@ -98,7 +101,7 @@ void main(void)
     if ((r & 0xFF) == 0xFF) { pf("AT: %s\n", zr_err(r >> 8)); return; }
     /* la hora en que va a correr, y cuanto falta */
     mi = (uint16_t)(tg % 1440);
-    h = (uint16_t)(tg - now);
+    f = tg - now;
     pf("AT: job %u at %u%u:%u%u, in %u:%u%u (KILL %u cancels it)\n", r & 0xFF,
-       mi / 600, mi / 60 % 10, mi % 60 / 10, mi % 10, h / 60, h % 60 / 10, h % 10, r & 0xFF);
+       mi / 600, mi / 60 % 10, mi % 60 / 10, mi % 10, (uint16_t)(f / 60), (uint16_t)(f % 60) / 10, (uint16_t)(f % 60) % 10, r & 0xFF);
 }

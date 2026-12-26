@@ -36,7 +36,7 @@ int putchar(int c);
 /* ------------------------------------------------------------ entrada */
 static char opt[160];
 static uint8_t optn, optp, nopt;     /* nopt: 1 = sin linea de opciones */
-static NAME12 files[48];
+static NAME12 files[200];
 static uint8_t nf, fi;
 static RD rd;
 static uint8_t ropen_ = 0, coneof;
@@ -374,7 +374,7 @@ static uint8_t isfile(const char *a)
         }
         if (!len || len > 12 || dot > 1) return 0;
     }
-    return glob(a, files + nf, 48 - nf);
+    return glob(a, files + nf, 200 - nf);
 }
 void main(void)
 {

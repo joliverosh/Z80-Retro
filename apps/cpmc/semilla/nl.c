@@ -22,10 +22,10 @@ int linea(char *b, int max)
 
 int main(void)
 {
-    char b[512];
+    static char b[2048];
     int num;
     num = 0;
-    while (linea(b, 512) != -1) {
+    while (linea(b, 2048) != -1) {
         num++;
         printf("%6d", num);
         putchar(9);

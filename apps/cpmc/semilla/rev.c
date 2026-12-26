@@ -23,9 +23,9 @@ int linea(char *b, int max)
 
 int main(void)
 {
-    char b[512];
+    static char b[2048];
     int n, i, j, t;
-    while ((n = linea(b, 512)) != -1) {
+    while ((n = linea(b, 2048)) != -1) {
         i = 0;
         j = n - 1;
         while (i < j) {

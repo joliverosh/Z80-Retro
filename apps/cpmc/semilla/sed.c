@@ -112,12 +112,13 @@ void ponrepl(char *ini, char *fin)
 }
 int main()
 {
-    char cmd[256], line[512];
+    char cmd[256];
+    static char line[2048];
     char *p, *e;
     int hizo;
     if (!leelinea(cmd, 256)) return 0;
     if (!parsecmd(cmd)) { puts("sed: comando invalido"); return 1; }
-    while (leelinea(line, 512)) {
+    while (leelinea(line, 2048)) {
         p = line; hizo = 0;
         while (*p) {
             e = (hizo && !global) ? 0 : mh(re, p);

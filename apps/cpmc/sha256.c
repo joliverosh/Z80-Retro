@@ -18,7 +18,7 @@ uint32_t H[8], W[64];
 void shacomp(void);
 static uint8_t blk[64];
 static uint32_t total;
-static NAME12 nm[64];
+static NAME12 nm[255];
 static FCB fc;              /* (HI-TECH C: "f" ya es un campo de RD en cpm.h) */
 static uint8_t rec[128], rb[1024];     /* rb: 8 registros por llamada al BDOS */
 
@@ -59,7 +59,7 @@ void main(void)
     if ((a = nextarg(&p)) && !strcmp(a, "-T")) { text = 1; a = nextarg(&p); }
     if (!a) { pstr("Usage: SHA256 [-T] file...   (-T: text, up to the first ^Z)\n"); return; }
     do {
-        uint8_t n = glob(a, nm, 64), i, j;
+        uint8_t n = glob(a, nm, 255), i, j;
         if (!n) { pf("%s: not found\n", a); continue; }
         for (i = 0; i < n; i++) {
             uint8_t k = 0;

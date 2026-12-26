@@ -54,7 +54,8 @@ void procesa(char *s)
 
 int main(void)
 {
-    char op[256], b[512];
+    char op[256];
+    static char b[2048];
     int i, n, num;
     linea(op, 256);
     delim = 9;
@@ -80,6 +81,6 @@ int main(void)
             i++;
         }
     }
-    while ((n = linea(b, 512)) != -1) procesa(b);
+    while ((n = linea(b, 2048)) != -1) procesa(b);
     return 0;
 }

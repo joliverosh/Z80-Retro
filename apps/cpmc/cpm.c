@@ -403,6 +403,7 @@ uint8_t glob(const char *spec, NAME12 *out, uint8_t max)
         n++;
         r = bdos(18, 0);
     }
+    if (r != 0xFF) { pstr(spec); pstr(": too many files, the rest are skipped\n"); }
     return n;
 }
 void nm2fcb(char *n, FCB *f)

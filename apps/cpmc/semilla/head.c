@@ -24,7 +24,8 @@ int linea(char *b, int max)
 
 int main(void)
 {
-    char op[64], b[512];
+    char op[64];
+    static char b[2048];
     int n, k, r;
     linea(op, 64);
     n = 10;
@@ -32,7 +33,7 @@ int main(void)
         n = atoi(op + 2);
     }
     k = 0;
-    while (k < n && (r = linea(b, 512)) != -1) {
+    while (k < n && (r = linea(b, 2048)) != -1) {
         printf("%s\n", b);
         k++;
     }

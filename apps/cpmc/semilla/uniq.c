@@ -30,13 +30,14 @@ void imprime(char *s, int cuenta, int cflag)
 
 int main(void)
 {
-    char op[64], prev[512], cur[512];
+    char op[64];
+    static char prev[2048], cur[2048];
     int cuenta, hayPrev, cflag, n;
     linea(op, 64);
     cflag = strcmp(op, "-c") == 0;
     cuenta = 0;
     hayPrev = 0;
-    while ((n = linea(cur, 512)) != -1) {
+    while ((n = linea(cur, 2048)) != -1) {
         if (hayPrev && strcmp(cur, prev) == 0) {
             cuenta++;
             continue;
