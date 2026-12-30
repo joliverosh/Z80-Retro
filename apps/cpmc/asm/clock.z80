@@ -20,7 +20,9 @@ Y0      EQU     6               ; fila de los digitos
 
         ORG     100h
 
-        LD      SP,PILA
+        JP      INI
+        DB      'ZM',1          ; ZOS 2.0: le bastan 16 KB (una pagina)
+INI:    LD      SP,PILA
         LD      C,12            ; version del sistema
         CALL    BDOS
         LD      A,H
